@@ -1,0 +1,3024 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:qr_flutter/qr_flutter.dart';
+
+import 'registration_page.dart';
+
+// Definición de colores corporativos requeridos:
+const Color kBrandNavy = Color(0xFF0B3C5D);      // Color de marca / encabezado
+const Color kBgSurface = Color(0xFFF4F7F9);      // Fondo principal
+const Color kTextDark = Color(0xFF1D2731);       // Texto principal
+const Color kAccentBlue = Color(0xFF328CC1);     // Acento secundario
+const Color kGoldButton = Color(0xFFD9B310);     // Botón / ofertas
+
+String get _configuredApiUrl {
+  const configuredUrl = String.fromEnvironment('API_BASE_URL');
+  if (configuredUrl.isNotEmpty) return configuredUrl;
+  return kIsWeb ? 'http://localhost:8080' : 'http://10.0.2.2:8080';
+}
+
+void main() {
+  runApp(const GestoPagoPwa());
+}
+
+class GestoPagoPwa extends StatelessWidget {
+  const GestoPagoPwa({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'GestoPago - Ecosistema de Comercio Digital',
+      debugShowCheckedModeBanner: false,
+      initialRoute: '/login',
+      routes: {
+        '/login': (context) => const AccessPage(),
+        '/catalogo': (context) => const AccessPage(),
+        '/compras': (context) => const AccessPage(),
+        '/perfil': (context) => const AccessPage(),
+        '/register': (context) {
+          final apiUrl =
+              ModalRoute.of(context)?.settings.arguments as String? ??
+              _configuredApiUrl;
+          return RegistrationPage(
+            apiUrl: apiUrl,
+            register: (payload) => ApiService(apiUrl).registerCustomer(payload),
+          );
+        },
+      },
+      theme: ThemeData(
+        useMaterial3: true,
+        scaffoldBackgroundColor: kBgSurface,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: kBrandNavy,
+          primary: kBrandNavy,
+          secondary: kAccentBlue,
+          surface: Colors.white,
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: kBrandNavy,
+          foregroundColor: Colors.white,
+          centerTitle: false,
+          elevation: 2,
+        ),
+        textTheme: const TextTheme(
+          bodyMedium: TextStyle(color: kTextDark),
+          bodyLarge: TextStyle(color: kTextDark),
+          titleMedium: TextStyle(color: kTextDark, fontWeight: FontWeight.w600),
+          titleLarge: TextStyle(color: kBrandNavy, fontWeight: FontWeight.bold),
+          headlineSmall: TextStyle(color: kBrandNavy, fontWeight: FontWeight.bold),
+          headlineMedium: TextStyle(color: kBrandNavy, fontWeight: FontWeight.bold),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: Colors.white,
+          labelStyle: const TextStyle(color: Color(0xFF68788A)),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0xFFDCE3EA)),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: kAccentBlue, width: 2),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class AccessPage extends StatefulWidget {
+  const AccessPage({this.initialEmail, super.key});
+
+  final String? initialEmail;
+
+  @override
+  State<AccessPage> createState() => _AccessPageState();
+}
+
+class _AccessPageState extends State<AccessPage> {
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _code = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
+
+  bool _loading = false;
+  bool _showPassword = false;
+  bool _needsCode = false;
+  bool _setupRequired = false;
+  bool _sessionReplacementRequired = false;
+  String? _challengeId;
+  String? _provisioningUri;
+  String? _token;
+  String? _error;
+  String? _notice;
+  Map<String, dynamic>? _loginUserData;
+
+  @override
+  void initState() {
+    super.initState();
+    _email.text = widget.initialEmail ?? '';
+  }
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    _code.dispose();
+    super.dispose();
+  }
+
+  ApiService get _api => ApiService(_configuredApiUrl);
+
+  String? _validateApiUrl(String? value) {
+    final uri = Uri.tryParse(value?.trim() ?? '');
+    if (uri == null ||
+        !uri.hasAuthority ||
+        uri.userInfo.isNotEmpty ||
+        uri.path.isNotEmpty && uri.path != '/' ||
+        uri.hasQuery ||
+        uri.hasFragment) {
+      return 'Escribe solo el origen del backend, por ejemplo http://servidor:8080 o https://api.ejemplo.com.';
+    }
+    if (uri.scheme != 'http' && uri.scheme != 'https') {
+      return 'El esquema del backend debe ser HTTP o HTTPS.';
+    }
+    if (kIsWeb && Uri.base.scheme == 'https' && uri.scheme == 'http') {
+      return 'El navegador bloquea peticiones HTTP desde un sitio HTTPS (Mixed Content). Usa HTTPS para el backend.';
+    }
+    return null;
+  }
+
+  Future<void> _signIn() async {
+    final apiUrlError = _validateApiUrl(_configuredApiUrl);
+    if (apiUrlError != null) {
+      setState(() => _error = apiUrlError);
+      return;
+    }
+    if (!_formKey.currentState!.validate()) return;
+    await _run(() async {
+      final result = await _api.login(_email.text.trim(), _password.text);
+      setState(() {
+        _challengeId = result['challengeId'] as String?;
+        _setupRequired = result['configuracion2faRequerida'] == true;
+        _provisioningUri = result['provisioningUri'] as String?;
+        _needsCode = result['requiere2fa'] == true;
+        _sessionReplacementRequired = false;
+        _notice = null;
+        _error = _needsCode
+            ? null
+            : 'El backend no devolvió el reto 2FA esperado.';
+      });
+    });
+  }
+
+  Future<void> _openRegistration() async {
+    final apiUrlError = _validateApiUrl(_configuredApiUrl);
+    if (apiUrlError != null) {
+      setState(() {
+        _error = apiUrlError;
+        _notice = null;
+      });
+      return;
+    }
+    final apiUrl = _configuredApiUrl;
+    final registeredEmail = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) => RegistrationPage(
+          apiUrl: apiUrl,
+          register: (payload) => ApiService(apiUrl).registerCustomer(payload),
+        ),
+      ),
+    );
+    if (registeredEmail != null && mounted) {
+      setState(() {
+        _email.text = registeredEmail;
+        _notice = 'Cuenta creada exitosamente. Inicia sesión para vincular tu Google Authenticator.';
+        _error = null;
+      });
+    }
+  }
+
+  Future<void> _verifyCode() async {
+    if (_challengeId == null || _code.text.trim().length != 6) {
+      setState(
+        () => _error = 'Escribe el código de seis dígitos de Google Authenticator.',
+      );
+      return;
+    }
+    await _run(() async {
+      final result = await _api.verifyTwoFactor(
+        _challengeId!,
+        _code.text.trim(),
+      );
+      if (result['requiereConfirmacionSesion'] == true) {
+        setState(() {
+          _sessionReplacementRequired = true;
+          _error = null;
+        });
+        return;
+      }
+      _completeLogin(result);
+    });
+  }
+
+  Future<void> _replaceActiveSession() async {
+    final challengeId = _challengeId;
+    if (challengeId == null) return;
+    await _run(() async {
+      final result = await _api.replaceSession(challengeId);
+      _completeLogin(result);
+    });
+  }
+
+  void _completeLogin(Map<String, dynamic> result) {
+    final token = result['token'] as String?;
+    if (token == null || token.isEmpty) {
+      throw const ApiException('La verificación no devolvió un token de acceso.');
+    }
+    setState(() {
+      _token = token;
+      _loginUserData = result;
+      _needsCode = false;
+      _challengeId = null;
+      _provisioningUri = null;
+      _sessionReplacementRequired = false;
+      _password.clear();
+      _code.clear();
+      _error = null;
+    });
+  }
+
+  Future<void> _signOut() async {
+    final token = _token;
+    if (token != null) {
+      try {
+        await _api.logout(token);
+      } catch (_) {}
+    }
+    if (kIsWeb) {
+      SystemNavigator.routeInformationUpdated(
+        uri: Uri(path: '/login'),
+        replace: true,
+      );
+    }
+    setState(() {
+      _token = null;
+      _loginUserData = null;
+      _needsCode = false;
+      _challengeId = null;
+      _provisioningUri = null;
+      _sessionReplacementRequired = false;
+      _error = null;
+    });
+  }
+
+  Future<void> _openForgotPassword() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => _ForgotPasswordDialog(
+        api: _api,
+        initialEmail: _email.text.trim(),
+      ),
+    );
+  }
+
+  Future<void> _openRecover2fa() async {
+    final recoveredChallenge = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (context) => _Recover2faDialog(
+        api: _api,
+        initialEmail: _email.text.trim(),
+      ),
+    );
+    if (recoveredChallenge != null && mounted) {
+      setState(() {
+        _challengeId = recoveredChallenge['challengeId'] as String?;
+        _provisioningUri = recoveredChallenge['provisioningUri'] as String?;
+        _setupRequired = true;
+        _sessionReplacementRequired = false;
+        _code.clear();
+        _notice = 'Segundo factor restablecido. Escanea el nuevo código QR con Google Authenticator.';
+        _error = null;
+      });
+    }
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await action();
+    } on ApiException catch (exception) {
+      setState(() => _error = exception.message);
+    } catch (_) {
+      setState(
+        () => _error = 'No fue posible conectar con el backend. Verifica que el servidor esté activo.',
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_token != null) {
+      return DashboardPage(
+        api: _api,
+        token: _token!,
+        userEmail: _email.text.trim(),
+        loginData: _loginUserData ?? {},
+        onLogout: _signOut,
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: kBgSurface,
+      appBar: AppBar(
+        title: Row(
+          children: const [
+            Icon(Icons.account_balance, color: kGoldButton),
+            SizedBox(width: 10),
+            Text('GestoPago Bancario'),
+          ],
+        ),
+        actions: const [
+          Padding(
+            padding: EdgeInsets.only(right: 20),
+            child: Center(
+              child: Text(
+                'COMERCIO DIGITAL',
+                style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Card(
+              elevation: 3,
+              color: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+                side: const BorderSide(color: Color(0xFFE5EAF0)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: _needsCode ? _twoFactorForm() : _loginForm(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _loginForm() {
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE8F1F5),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.lock_person_outlined,
+                size: 38,
+                color: kBrandNavy,
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Bienvenido',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.headlineMedium,
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Ingresa con tus credenciales bancarias para acceder al catálogo y compras.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Color(0xFF68788A), fontSize: 13),
+          ),
+          const SizedBox(height: 24),
+          TextFormField(
+            controller: _email,
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.username],
+            decoration: const InputDecoration(
+              labelText: 'Correo electrónico',
+              prefixIcon: Icon(Icons.email_outlined, color: kBrandNavy),
+            ),
+            validator: (value) => value != null && value.contains('@')
+                ? null
+                : 'Escribe un correo electrónico válido.',
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
+            controller: _password,
+            obscureText: !_showPassword,
+            autofillHints: const [AutofillHints.password],
+            decoration: InputDecoration(
+              labelText: 'Contraseña',
+              prefixIcon: const Icon(Icons.lock_outline, color: kBrandNavy),
+              suffixIcon: IconButton(
+                onPressed: () => setState(() => _showPassword = !_showPassword),
+                icon: Icon(
+                  _showPassword ? Icons.visibility_off : Icons.visibility,
+                  color: kBrandNavy,
+                ),
+                tooltip: _showPassword ? 'Ocultar' : 'Mostrar',
+              ),
+            ),
+            // En login: SOLO validar que no esté vacía (no complejidad al ingresar)
+            validator: (value) => value != null && value.isNotEmpty
+                ? null
+                : 'La contraseña es obligatoria.',
+            onFieldSubmitted: (_) => _signIn(),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: _loading ? null : _openForgotPassword,
+              style: TextButton.styleFrom(
+                foregroundColor: kAccentBlue,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+              ),
+              child: const Text('¿Olvidaste tu contraseña?'),
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            _ErrorBanner(message: _error!),
+          ],
+          if (_notice != null) ...[
+            const SizedBox(height: 12),
+            _NoticeBanner(message: _notice!),
+          ],
+          const SizedBox(height: 18),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: kGoldButton,
+              foregroundColor: kTextDark,
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: _loading ? null : _signIn,
+            child: _loading
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: kTextDark),
+                  )
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: const [
+                      Text(
+                        'Continuar',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      ),
+                      SizedBox(width: 8),
+                      Icon(Icons.arrow_forward_rounded, size: 20),
+                    ],
+                  ),
+          ),
+          const SizedBox(height: 20),
+          const Divider(),
+          const SizedBox(height: 8),
+          const Text('¿Aún no tienes una cuenta bancaria?', textAlign: TextAlign.center),
+          TextButton(
+            onPressed: _loading ? null : _openRegistration,
+            style: TextButton.styleFrom(foregroundColor: kBrandNavy),
+            child: const Text(
+              'Crear una cuenta nueva',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _twoFactorForm() {
+    if (_sessionReplacementRequired) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Icon(
+            Icons.devices_outlined,
+            size: 48,
+            color: kAccentBlue,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Ya existe una sesión activa',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Si continúas, se cerrará la sesión del otro dispositivo antes de ingresar aquí.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Color(0xFF68788A)),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 16),
+            _ErrorBanner(message: _error!),
+          ],
+          const SizedBox(height: 24),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: kBrandNavy,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: _loading ? null : _replaceActiveSession,
+            child: Text(
+              _loading
+                  ? 'Cambiando sesión...'
+                  : 'Cerrar sesión anterior e ingresar',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: _loading
+                ? null
+                : () => setState(() {
+                    _needsCode = false;
+                    _sessionReplacementRequired = false;
+                    _challengeId = null;
+                    _code.clear();
+                  }),
+            style: TextButton.styleFrom(foregroundColor: kTextDark),
+            child: const Text('Cancelar'),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Icon(
+          Icons.verified_user_outlined,
+          size: 48,
+          color: kBrandNavy,
+        ),
+        const SizedBox(height: 16),
+        Text(
+          _setupRequired
+              ? 'Configura tu segundo factor'
+              : 'Verificación de seguridad 2FA',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _setupRequired
+              ? 'Escanea este código con Google Authenticator y escribe el código de 6 dígitos generado.'
+              : 'Escribe el código temporal de Google Authenticator para continuar.',
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Color(0xFF68788A)),
+        ),
+        if (_setupRequired && _provisioningUri != null) ...[
+          const SizedBox(height: 20),
+          Center(
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFDCE3EA)),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x0A000000), blurRadius: 8, offset: Offset(0, 4)),
+                ],
+              ),
+              child: QrImageView(
+                data: _provisioningUri!,
+                version: QrVersions.auto,
+                size: 190,
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 24),
+        TextFormField(
+          controller: _code,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 22, letterSpacing: 8, fontWeight: FontWeight.bold, color: kBrandNavy),
+          decoration: const InputDecoration(
+            labelText: 'Código de 6 dígitos',
+            counterText: '',
+            prefixIcon: Icon(Icons.key, color: kBrandNavy),
+          ),
+          onFieldSubmitted: (_) => _verifyCode(),
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 14),
+          _ErrorBanner(message: _error!),
+        ],
+        const SizedBox(height: 20),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: kGoldButton,
+            foregroundColor: kTextDark,
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          onPressed: _loading ? null : _verifyCode,
+          child: Text(
+            _loading ? 'Verificando...' : 'Verificar e Ingresar',
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            TextButton(
+              onPressed: _loading ? null : () => setState(() => _needsCode = false),
+              style: TextButton.styleFrom(foregroundColor: kTextDark),
+              child: const Text('Volver al login'),
+            ),
+            TextButton(
+              onPressed: _loading ? null : _openRecover2fa,
+              style: TextButton.styleFrom(foregroundColor: kAccentBlue),
+              child: const Text('¿Perdiste tu 2FA?'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// -------------------------------------------------------------
+// DASHBOARD PRINCIPAL CON NAVEGACIÓN Y RUTAS WEB
+// -------------------------------------------------------------
+class DashboardPage extends StatefulWidget {
+  const DashboardPage({
+    required this.api,
+    required this.token,
+    required this.userEmail,
+    required this.loginData,
+    required this.onLogout,
+    super.key,
+  });
+
+  final ApiService api;
+  final String token;
+  final String userEmail;
+  final Map<String, dynamic> loginData;
+  final VoidCallback onLogout;
+
+  @override
+  State<DashboardPage> createState() => _DashboardPageState();
+}
+
+class _DashboardPageState extends State<DashboardPage> {
+  int _currentTabIndex = 0; // 0: Catálogo, 1: Compras, 2: Cuenta
+  int _historyRefreshCounter = 0;
+  int _profileRefreshCounter = 0;
+  List<Map<String, dynamic>> _products = [];
+  bool _loading = false;
+  String? _error;
+  String _searchQuery = '';
+  String? _selectedCategory;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProducts();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncRoute(0));
+  }
+
+  String get _currentRouteName => switch (_currentTabIndex) {
+    0 => '/catalogo',
+    1 => '/compras',
+    2 => '/perfil',
+    _ => '/catalogo',
+  };
+
+  void _syncRoute(int index) {
+    setState(() {
+      _currentTabIndex = index;
+      if (index == 1) {
+        _historyRefreshCounter++;
+      } else if (index == 2) {
+        _profileRefreshCounter++;
+      }
+    });
+    final routeName = switch (index) {
+      0 => '/catalogo',
+      1 => '/compras',
+      2 => '/perfil',
+      _ => '/catalogo',
+    };
+    if (kIsWeb) {
+      try {
+        SystemNavigator.routeInformationUpdated(
+          uri: Uri(path: routeName),
+          replace: true,
+        );
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _loadProducts() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final products = await widget.api.products(widget.token);
+      if (mounted) setState(() => _products = products);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'No fue posible cargar el catálogo: $e');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _syncProductsWithProvider() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sincronizar Catálogo'),
+        content: const Text(
+          'Se consultarán los servicios de GestoPago y se actualizará el catálogo en la base de datos.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: kBrandNavy),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Sincronizar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _loading = true);
+    try {
+      final res = await widget.api.syncProducts(widget.token);
+      await _loadProducts();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(res['mensaje'] ?? 'Catálogo sincronizado exitosamente.'),
+            backgroundColor: kBrandNavy,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error al sincronizar: $e'), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _buyProduct(Map<String, dynamic> product) async {
+    final success = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => _PurchaseDialog(
+        api: widget.api,
+        token: widget.token,
+        product: product,
+      ),
+    );
+    if (success == true) {
+      _syncRoute(1); // Mover a la pestaña de compras para ver el historial actualizado
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: kBgSurface,
+      appBar: AppBar(
+        backgroundColor: kBrandNavy,
+        foregroundColor: Colors.white,
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: kGoldButton,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(Icons.account_balance, color: kTextDark, size: 20),
+            ),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'GestoPago Ecosistema Digital',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                ),
+                Text(
+                  'Zona activa: $_currentRouteName',
+                  style: const TextStyle(fontSize: 11, color: kGoldButton),
+                ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Chip(
+              backgroundColor: const Color(0xFF134C73),
+              label: Text(
+                widget.userEmail,
+                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+              avatar: const Icon(Icons.person, color: kGoldButton, size: 16),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.logout_rounded),
+            tooltip: 'Cerrar sesión',
+            onPressed: widget.onLogout,
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _currentTabIndex,
+        onTap: _syncRoute,
+        backgroundColor: Colors.white,
+        selectedItemColor: kBrandNavy,
+        unselectedItemColor: const Color(0xFF68788A),
+        selectedLabelStyle: const TextStyle(fontWeight: FontWeight.bold),
+        items: const [
+          BottomNavigationBarItem(
+            icon: Icon(Icons.storefront_outlined),
+            activeIcon: Icon(Icons.storefront_rounded),
+            label: 'Catálogo',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.receipt_long_outlined),
+            activeIcon: Icon(Icons.receipt_long_rounded),
+            label: 'Mis Compras',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.manage_accounts_outlined),
+            activeIcon: Icon(Icons.manage_accounts_rounded),
+            label: 'Cuenta de Cliente',
+          ),
+        ],
+      ),
+      body: IndexedStack(
+        index: _currentTabIndex,
+        children: [
+          // 0: Catálogo
+          _buildCatalogView(),
+          // 1: Compras e Historial
+          _HistoryView(
+            api: widget.api,
+            token: widget.token,
+            products: _products,
+            refreshSignal: _historyRefreshCounter,
+          ),
+          // 2: Cuenta de cliente / Perfil
+          _CustomerAccountView(
+            api: widget.api,
+            token: widget.token,
+            userEmail: widget.userEmail,
+            refreshSignal: _profileRefreshCounter,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCatalogView() {
+    if (_loading && _products.isEmpty) {
+      return const Center(child: CircularProgressIndicator(color: kBrandNavy));
+    }
+
+    final categories = <String>{};
+    for (final p in _products) {
+      final cat = (p['servicio'] ?? p['categoria'] ?? '').toString().trim();
+      if (cat.isNotEmpty) categories.add(cat);
+    }
+    final sortedCategories = categories.toList()..sort();
+
+    final filtered = _products.where((p) {
+      final name = (p['nombre'] ?? p['producto'] ?? '').toString().toLowerCase();
+      final cat = (p['servicio'] ?? p['categoria'] ?? '').toString();
+      final matchesQuery = _searchQuery.isEmpty || name.contains(_searchQuery.toLowerCase()) || cat.toLowerCase().contains(_searchQuery.toLowerCase());
+      final matchesCategory = _selectedCategory == null || cat == _selectedCategory;
+      return matchesQuery && matchesCategory;
+    }).toList();
+
+    return Column(
+      children: [
+        // Barra superior con filtros y botón de sincronizar
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          color: Colors.white,
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      decoration: InputDecoration(
+                        hintText: 'Buscar recarga o servicio (ej. Telcel, CFE, Movistar)...',
+                        prefixIcon: const Icon(Icons.search, color: kBrandNavy),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        isDense: true,
+                        filled: true,
+                        fillColor: kBgSurface,
+                      ),
+                      onChanged: (val) => setState(() => _searchQuery = val.trim()),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: kBrandNavy,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: _syncProductsWithProvider,
+                    icon: const Icon(Icons.sync, size: 18),
+                    label: const Text('Sincronizar'),
+                  ),
+                ],
+              ),
+              if (sortedCategories.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 38,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Todos'),
+                        selected: _selectedCategory == null,
+                        selectedColor: kAccentBlue.withValues(alpha: 0.2),
+                        onSelected: (_) => setState(() => _selectedCategory = null),
+                      ),
+                      const SizedBox(width: 8),
+                      ...sortedCategories.map((c) => Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(c),
+                              selected: _selectedCategory == c,
+                              selectedColor: kAccentBlue.withValues(alpha: 0.2),
+                              onSelected: (sel) => setState(() => _selectedCategory = sel ? c : null),
+                            ),
+                          )),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: _ErrorBanner(message: _error!),
+          ),
+
+        // Listado de productos en Grid responsive
+        Expanded(
+          child: filtered.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.search_off_rounded, size: 60, color: Color(0xFF68788A)),
+                      const SizedBox(height: 12),
+                      Text(
+                        _products.isEmpty ? 'No hay productos disponibles.' : 'No se encontraron coincidencias.',
+                        style: const TextStyle(fontSize: 16, color: Color(0xFF68788A)),
+                      ),
+                      if (_products.isEmpty) ...[
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          style: FilledButton.styleFrom(backgroundColor: kBrandNavy),
+                          onPressed: _loadProducts,
+                          child: const Text('Recargar Catálogo'),
+                        ),
+                      ],
+                    ],
+                  ),
+                )
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final width = constraints.maxWidth;
+                    final crossAxisCount = width > 1100 ? 4 : (width > 750 ? 3 : (width > 480 ? 2 : 1));
+                    return GridView.builder(
+                      padding: const EdgeInsets.all(20),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: crossAxisCount,
+                        crossAxisSpacing: 16,
+                        mainAxisSpacing: 16,
+                        childAspectRatio: 0.85,
+                      ),
+                      itemCount: filtered.length,
+                      itemBuilder: (context, index) {
+                        final product = filtered[index];
+                        return _ProductCard(
+                          product: product,
+                          onBuy: () => _buyProduct(product),
+                        );
+                      },
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+// -------------------------------------------------------------
+// TARJETA DE PRODUCTO (CATÁLOGO)
+// -------------------------------------------------------------
+class _ProductCard extends StatelessWidget {
+  const _ProductCard({required this.product, required this.onBuy});
+
+  final Map<String, dynamic> product;
+  final VoidCallback onBuy;
+
+  IconData _iconForProduct(String name, String category, bool isService) {
+    final text = '$name $category'.toLowerCase();
+    if (text.contains('cfe') || text.contains('luz') || text.contains('energ')) {
+      return Icons.electrical_services_rounded;
+    }
+    if (text.contains('agua')) return Icons.water_drop_rounded;
+    if (text.contains('telcel') || text.contains('movistar') || text.contains('at&t') || text.contains('unefon') || !isService) {
+      return Icons.smartphone_rounded;
+    }
+    if (text.contains('internet') || text.contains('telmex') || text.contains('izzi') || text.contains('totalplay')) {
+      return Icons.wifi_rounded;
+    }
+    if (text.contains('gas')) return Icons.local_fire_department_rounded;
+    if (text.contains('cine') || text.contains('spotify') || text.contains('netflix') || text.contains('amazon')) {
+      return Icons.subscriptions_rounded;
+    }
+    return Icons.bolt_rounded;
+  }
+
+  void _showProductDetails(BuildContext context) {
+    final name = (product['nombre'] ?? product['producto'] ?? 'Servicio GestoPago').toString();
+    final category = (product['servicio'] ?? product['categoria'] ?? 'General').toString();
+    final description = (product['descripcion'] ?? product['legend'] ?? 'Producto disponible para operación inmediata.').toString();
+    final price = product['precio'];
+    final code = product['codigoProducto'] ?? product['idProducto'] ?? 'N/D';
+    final serviceId = product['idServicio'] ?? 'N/D';
+    final isService = int.tryParse('${product['tipoFront']}') == 2;
+
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE8F1F5),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(_iconForProduct(name, category, isService), color: kBrandNavy),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: kBrandNavy)),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                Chip(label: Text(category, style: const TextStyle(fontSize: 12))),
+                Chip(
+                  backgroundColor: const Color(0xFFEDFBF5),
+                  label: Text(
+                    isService ? 'Pago de servicio' : 'Recarga / Pin',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF0F766E), fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(description, style: const TextStyle(fontSize: 13, height: 1.4, color: kTextDark)),
+            const Divider(height: 24),
+            Text('Código Producto: $code  |  ID Servicio: $serviceId', style: const TextStyle(fontSize: 12, color: Color(0xFF68788A))),
+            const SizedBox(height: 8),
+            Text(
+              price != null ? 'Precio: \$${price.toString()} MXN' : 'Monto variable definido por el usuario',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: kBrandNavy),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cerrar')),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: kGoldButton, foregroundColor: kTextDark),
+            onPressed: () {
+              Navigator.pop(context);
+              onBuy();
+            },
+            icon: const Icon(Icons.shopping_cart_checkout_rounded, size: 18),
+            label: const Text('Comprar ahora', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = (product['nombre'] ?? product['producto'] ?? 'Servicio GestoPago').toString();
+    final category = (product['servicio'] ?? product['categoria'] ?? 'General').toString();
+    final description = (product['descripcion'] ?? product['legend'] ?? '').toString();
+    final price = product['precio'];
+    final formattedPrice = price == null ? null : '\$${price.toString()} MXN';
+    final isService = int.tryParse('${product['tipoFront']}') == 2;
+
+    return Card(
+      elevation: 2,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFE5EAF0)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => _showProductDetails(context),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE8F1F5),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(_iconForProduct(name, category, isService), color: kAccentBlue, size: 22),
+                  ),
+                  const Spacer(),
+                  if (formattedPrice != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: kGoldButton.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: kGoldButton),
+                      ),
+                      child: Text(
+                        formattedPrice,
+                        style: const TextStyle(fontWeight: FontWeight.bold, color: kTextDark, fontSize: 13),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                  color: kBrandNavy,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                category,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: kAccentBlue, fontWeight: FontWeight.w600, fontSize: 12),
+              ),
+              if (description.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Expanded(
+                  child: Text(
+                    description,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Color(0xFF68788A), fontSize: 12, height: 1.3),
+                  ),
+                ),
+              ] else
+                const Spacer(),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: kGoldButton,
+                    foregroundColor: kTextDark,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: onBuy,
+                  icon: const Icon(Icons.shopping_cart_checkout_rounded, size: 18),
+                  label: const Text('Comprar', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// -------------------------------------------------------------
+// MODAL DE COMPRA (SIN PEDIR NÚMERO DE CUENTA)
+// -------------------------------------------------------------
+class _PurchaseDialog extends StatefulWidget {
+  const _PurchaseDialog({
+    required this.api,
+    required this.token,
+    required this.product,
+  });
+
+  final ApiService api;
+  final String token;
+  final Map<String, dynamic> product;
+
+  @override
+  State<_PurchaseDialog> createState() => _PurchaseDialogState();
+}
+
+class _PurchaseDialogState extends State<_PurchaseDialog> {
+  final _phone = TextEditingController();
+  final _reference = TextEditingController();
+  final _amount = TextEditingController();
+  final _pin = TextEditingController();
+
+  bool _pinRequested = false;
+  bool _loading = false;
+  String? _error;
+  String? _resultMessage;
+  String? _outcomeType;
+
+  bool get _isService => int.tryParse('${widget.product['tipoFront']}') == 2;
+  String get _productName =>
+      (widget.product['nombre'] ?? widget.product['producto'] ?? 'Producto').toString();
+  double? get _catalogPrice => double.tryParse('${widget.product['precio']}');
+  int? get _productId =>
+      int.tryParse('${widget.product['codigoProducto'] ?? widget.product['idProducto']}');
+  int? get _serviceId => int.tryParse('${widget.product['idServicio']}');
+
+  @override
+  void dispose() {
+    _phone.dispose();
+    _reference.dispose();
+    _amount.dispose();
+    _pin.dispose();
+    super.dispose();
+  }
+
+  Future<void> _requestPin() async {
+    if (_phone.text.trim().length != 10) {
+      setState(() => _error = 'El teléfono destino debe tener exactamente 10 dígitos.');
+      return;
+    }
+    if (_isService && (_reference.text.trim().isEmpty || _amount.text.trim().isEmpty)) {
+      setState(() => _error = 'Ingresa la referencia del servicio y el monto a pagar.');
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final amount = _isService ? double.tryParse(_amount.text.trim()) : _catalogPrice;
+      await widget.api.requestPurchasePin(
+        widget.token,
+        concept: _productName,
+        amount: amount,
+      );
+      setState(() {
+        _pinRequested = true;
+        _error = null;
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('PIN de autorización enviado a tu correo registrado.'),
+            backgroundColor: kBrandNavy,
+          ),
+        );
+      }
+    } catch (e) {
+      setState(() => _error = e.toString().replaceAll('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _confirmPurchase() async {
+    if (_pin.text.trim().length != 6) {
+      setState(() => _error = 'Ingresa el código PIN de 6 dígitos enviado a tu correo.');
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _error = null;
+      _outcomeType = null;
+    });
+    try {
+      final amount = _isService ? double.tryParse(_amount.text.trim()) : _catalogPrice;
+      // No se envía numeroCuenta ya que el backend lo determina automáticamente de la sesión
+      final request = <String, dynamic>{
+        'idProducto': _productId,
+        'idServicio': _serviceId,
+        'telefono': _phone.text.trim(),
+        'pin': _pin.text.trim(),
+        if (_reference.text.trim().isNotEmpty) 'referencia': _reference.text.trim(),
+        'monto': ?amount,
+      };
+
+      final response = await widget.api.buyProduct(widget.token, request);
+      setState(() {
+        _outcomeType = 'EXITOSA';
+        _resultMessage =
+            'Compra confirmada exitosamente\n'
+            'Folio / UPC: ${response['upc'] ?? 'Registrada'}\n'
+            'Monto debitado: \$${response['montoDebitado'] ?? amount ?? '0.00'} MXN\n'
+            'Nuevo saldo: \$${response['nuevoSaldo'] ?? 'Actualizado'} MXN';
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 1600));
+      if (mounted) Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      final msg = e.message;
+      final lower = msg.toLowerCase();
+      setState(() {
+        if (lower.contains('indeterminado') || lower.contains('no se pudo confirmar') || lower.contains('pendiente')) {
+          _outcomeType = 'PENDIENTE';
+        } else if (lower.contains('rechaz') || lower.contains('saldo insuficiente') || lower.contains('carrier')) {
+          _outcomeType = 'RECHAZADA';
+        } else {
+          _outcomeType = 'COMUNICACION';
+        }
+        _error = msg;
+      });
+    } catch (_) {
+      setState(() {
+        _outcomeType = 'COMUNICACION';
+        _error = 'Error de comunicación con el servidor. Verifica tu conexión antes de reintentar.';
+      });
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Row(
+        children: [
+          const Icon(Icons.shopping_bag_outlined, color: kBrandNavy),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _productName,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: kBrandNavy),
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE8F1F5),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.account_balance_wallet, color: kAccentBlue),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _catalogPrice != null
+                            ? 'Precio a debitar: \$${_catalogPrice!.toStringAsFixed(2)} MXN'
+                            : 'Pago de servicio con monto variable',
+                        style: const TextStyle(fontWeight: FontWeight.bold, color: kBrandNavy),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _phone,
+                keyboardType: TextInputType.phone,
+                maxLength: 10,
+                decoration: const InputDecoration(
+                  labelText: 'Teléfono celular destino (10 dígitos) *',
+                  prefixIcon: Icon(Icons.phone_android, color: kBrandNavy),
+                  counterText: '',
+                ),
+              ),
+              if (_isService) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _reference,
+                  decoration: const InputDecoration(
+                    labelText: 'Referencia / Contrato del servicio *',
+                    prefixIcon: Icon(Icons.receipt_outlined, color: kBrandNavy),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _amount,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Monto a pagar (\$ MXN) *',
+                    prefixIcon: Icon(Icons.attach_money, color: kBrandNavy),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              if (!_pinRequested) ...[
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: kBrandNavy,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: _loading ? null : _requestPin,
+                  icon: const Icon(Icons.mail_outline, size: 20),
+                  label: const Text('Solicitar PIN 2FA al Correo'),
+                ),
+              ] else ...[
+                TextField(
+                  controller: _pin,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 20, letterSpacing: 6, fontWeight: FontWeight.bold, color: kBrandNavy),
+                  decoration: const InputDecoration(
+                    labelText: 'PIN de 6 dígitos recibido por correo',
+                    counterText: '',
+                    prefixIcon: Icon(Icons.pin, color: kBrandNavy),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: kGoldButton,
+                    foregroundColor: kTextDark,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: _loading ? null : _confirmPurchase,
+                  child: _loading
+                      ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2, color: kTextDark))
+                      : const Text('Confirmar y Ejecutar Pago', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 14),
+                _PurchaseOutcomeBanner(
+                  outcomeType: _outcomeType ?? 'RECHAZADA',
+                  message: _error!,
+                ),
+              ],
+              if (_resultMessage != null) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEDFBF5),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFF86E3CE)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.check_circle, color: Color(0xFF0F766E)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _resultMessage!,
+                          style: const TextStyle(color: Color(0xFF0F766E), fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _loading ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cerrar'),
+        ),
+      ],
+    );
+  }
+}
+
+// -------------------------------------------------------------
+// PESTAÑA: HISTORIAL DE COMPRAS (SIN PEDIR NÚMERO DE CUENTA)
+// -------------------------------------------------------------
+class _HistoryView extends StatefulWidget {
+  const _HistoryView({
+    required this.api,
+    required this.token,
+    required this.products,
+    required this.refreshSignal,
+  });
+
+  final ApiService api;
+  final String token;
+  final List<Map<String, dynamic>> products;
+  final int refreshSignal;
+
+  @override
+  State<_HistoryView> createState() => _HistoryViewState();
+}
+
+class _HistoryViewState extends State<_HistoryView> {
+  List<Map<String, dynamic>> _items = [];
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchHistory();
+  }
+
+  @override
+  void didUpdateWidget(covariant _HistoryView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshSignal != widget.refreshSignal) {
+      _fetchHistory();
+    }
+  }
+
+  Future<void> _fetchHistory() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final items = await widget.api.history(widget.token);
+      final successfulOnly = items
+          .where((item) => (item['estatus'] ?? '').toString().toUpperCase() == 'EXITOSA')
+          .toList();
+      if (mounted) setState(() => _items = successfulOnly);
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString().replaceAll('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  String _resolveProductName(Map<String, dynamic> item) {
+    final direct = item['producto'] ?? item['concepto'];
+    if (direct != null && direct.toString().trim().isNotEmpty) {
+      return direct.toString();
+    }
+    final productId = item['idProducto']?.toString();
+    if (productId != null) {
+      for (final p in widget.products) {
+        final code = (p['codigoProducto'] ?? p['idProducto'] ?? '').toString();
+        if (code == productId) {
+          return (p['nombre'] ?? p['producto'] ?? 'Producto #$productId').toString();
+        }
+      }
+      return 'Producto #$productId';
+    }
+    return 'Servicio GestoPago';
+  }
+
+  void _showTransactionDetail(Map<String, dynamic> item, String productName) {
+    final folio = item['upc'] ?? item['folio'] ?? item['id'] ?? 'S/F';
+    final monto = item['montoPago'] ?? item['monto'] ?? '0.00';
+    final fecha = item['fechaCreacion'] ?? item['fecha'] ?? 'N/D';
+    final telefono = item['telefono'] ?? 'N/D';
+    final referencia = (item['referencia'] ?? '').toString();
+    final cuenta = item['numeroCuenta'] ?? 'N/D';
+
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: const [
+            Icon(Icons.receipt_long_rounded, color: kBrandNavy),
+            SizedBox(width: 10),
+            Text('Detalle de Compra', style: TextStyle(color: kBrandNavy, fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _detailRow('Producto adquirido', productName),
+              _detailRow('Importe', '\$$monto MXN'),
+              _detailRow('Estatus', 'EXITOSA'),
+              _detailRow('Referencia / UPC', folio.toString()),
+              if (referencia.isNotEmpty) _detailRow('Referencia servicio', referencia),
+              _detailRow('Teléfono destino', telefono.toString()),
+              _detailRow('Cuenta cargada', cuenta.toString()),
+              _detailRow('Fecha y hora', fecha.toString()),
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: kBrandNavy),
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _detailRow(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 140,
+          child: Text(label, style: const TextStyle(color: Color(0xFF68788A), fontSize: 13)),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: const TextStyle(color: kTextDark, fontWeight: FontWeight.bold, fontSize: 13),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator(color: kBrandNavy));
+    }
+
+    return RefreshIndicator(
+      onRefresh: _fetchHistory,
+      color: kBrandNavy,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.history_edu_rounded, color: kBrandNavy, size: 28),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Historial de Operaciones Exitosas',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const Text(
+                        'Mostrando exclusivamente las transacciones confirmadas por GestoPago. Toca una compra para ver su detalle.',
+                        style: TextStyle(color: Color(0xFF68788A), fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.refresh, color: kBrandNavy),
+                  onPressed: _fetchHistory,
+                  tooltip: 'Actualizar',
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            if (_error != null) _ErrorBanner(message: _error!),
+            if (_items.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(40),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE5EAF0)),
+                ),
+                child: Column(
+                  children: const [
+                    Icon(Icons.receipt_outlined, size: 60, color: Color(0xFF68788A)),
+                    SizedBox(height: 12),
+                    Text(
+                      'Aún no registras transacciones de compra exitosas.',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: kTextDark),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Tus compras confirmadas aparecerán automáticamente aquí.',
+                      style: TextStyle(color: Color(0xFF68788A), fontSize: 13),
+                    ),
+                  ],
+                ),
+              )
+            else
+              ListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: _items.length,
+                itemBuilder: (context, index) {
+                  final item = _items[index];
+                  final folio = item['upc'] ?? item['folio'] ?? item['id'] ?? 'S/F';
+                  final producto = _resolveProductName(item);
+                  final fecha = item['fechaCreacion'] ?? item['fecha'] ?? '';
+                  final monto = item['montoPago'] ?? item['monto'];
+                  final cuenta = item['numeroCuenta'] ?? '';
+
+                  return Card(
+                    elevation: 1,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    color: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: const BorderSide(color: Color(0xFFE5EAF0)),
+                    ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => _showTransactionDetail(item, producto),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEDFBF5),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Icon(Icons.check_circle_rounded, color: Color(0xFF0F766E), size: 26),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    producto,
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: kBrandNavy),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Ref: $folio | Cuenta: $cuenta',
+                                    style: const TextStyle(fontSize: 12, color: Color(0xFF68788A)),
+                                  ),
+                                  if (fecha.toString().isNotEmpty)
+                                    Text(
+                                      'Fecha: $fecha',
+                                      style: const TextStyle(fontSize: 11, color: Color(0xFF9AA8B7)),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  '\$${monto ?? '0.00'} MXN',
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: kTextDark),
+                                ),
+                                const SizedBox(height: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFE0F2FE),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: const Text(
+                                    'EXITOSA',
+                                    style: TextStyle(color: Color(0xFF0369A1), fontSize: 11, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// -------------------------------------------------------------
+// PESTAÑA: CUENTA DE CLIENTE (PERFIL Y EDICIÓN RESTRINGIDA)
+// -------------------------------------------------------------
+class _CustomerAccountView extends StatefulWidget {
+  const _CustomerAccountView({
+    required this.api,
+    required this.token,
+    required this.userEmail,
+    required this.refreshSignal,
+  });
+
+  final ApiService api;
+  final String token;
+  final String userEmail;
+  final int refreshSignal;
+
+  @override
+  State<_CustomerAccountView> createState() => _CustomerAccountViewState();
+}
+
+class _CustomerAccountViewState extends State<_CustomerAccountView> {
+  Map<String, dynamic>? _clientData;
+  Map<String, dynamic>? _accountData;
+  bool _loading = false;
+  bool _saving = false;
+  String? _error;
+  String? _success;
+
+  // Controladores de campos editables:
+  final _phone = TextEditingController();
+  final _altPhone = TextEditingController();
+  final _calle = TextEditingController();
+  final _numExt = TextEditingController();
+  final _numInt = TextEditingController();
+  final _colonia = TextEditingController();
+  final _municipio = TextEditingController();
+  final _estado = TextEditingController();
+  final _cp = TextEditingController();
+  final _ocupacion = TextEditingController();
+  final _empresa = TextEditingController();
+  final _ingreso = TextEditingController();
+
+  final _formKey = GlobalKey<FormState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CustomerAccountView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshSignal != widget.refreshSignal) {
+      _loadProfile();
+    }
+  }
+
+  @override
+  void dispose() {
+    _phone.dispose();
+    _altPhone.dispose();
+    _calle.dispose();
+    _numExt.dispose();
+    _numInt.dispose();
+    _colonia.dispose();
+    _municipio.dispose();
+    _estado.dispose();
+    _cp.dispose();
+    _ocupacion.dispose();
+    _empresa.dispose();
+    _ingreso.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadProfile() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final client = await widget.api.getCustomer(widget.token, widget.userEmail);
+      Map<String, dynamic>? account;
+      final numeroCuenta = client['numeroCuenta']?.toString();
+      if (numeroCuenta != null && numeroCuenta.isNotEmpty) {
+        try {
+          account = await widget.api.getAccountByNumber(widget.token, numeroCuenta);
+        } catch (_) {}
+      }
+      if (account == null) {
+        try {
+          final accounts = await widget.api.getActiveAccounts(widget.token);
+          final clientId = client['id'];
+          for (final acc in accounts) {
+            if (acc['clienteId'] == clientId) {
+              account = acc;
+              break;
+            }
+          }
+        } catch (_) {}
+      }
+
+      setState(() {
+        _clientData = client;
+        _accountData = account;
+        _phone.text = client['telefonoMovil'] ?? '';
+        _altPhone.text = client['telefonoAlternativo'] ?? '';
+        final dom = client['domicilio'] is Map ? client['domicilio'] as Map : {};
+        _calle.text = dom['calle'] ?? '';
+        _numExt.text = dom['numeroExterior'] ?? '';
+        _numInt.text = dom['numeroInterior'] ?? '';
+        _colonia.text = dom['colonia'] ?? '';
+        _municipio.text = dom['municipio'] ?? '';
+        _estado.text = dom['estado'] ?? '';
+        _cp.text = dom['codigoPostal'] ?? '';
+        _ocupacion.text = client['ocupacion'] ?? '';
+        _empresa.text = client['empresa'] ?? '';
+        _ingreso.text = client['ingresoMensual']?.toString() ?? '';
+      });
+    } catch (e) {
+      setState(() => _error = e.toString().replaceAll('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _saveChanges() async {
+    if (!_formKey.currentState!.validate()) return;
+    if (_clientData == null) return;
+
+    setState(() {
+      _saving = true;
+      _error = null;
+      _success = null;
+    });
+
+    try {
+      final clientId = _clientData!['id'];
+      final dom = _clientData!['domicilio'] is Map ? _clientData!['domicilio'] as Map : {};
+
+      // Actualización unificada con todos los campos permitidos y requeridos por ClienteActualizaRequest
+      await widget.api.updateCustomer(widget.token, {
+        'id': clientId,
+        'bandera': 1,
+        'nombre': _clientData!['nombre'],
+        'segundoNombre': _clientData!['segundoNombre'],
+        'apellidoPaterno': _clientData!['apellidoPaterno'],
+        'apellidoMaterno': _clientData!['apellidoMaterno'],
+        'fechaNacimiento': _clientData!['fechaNacimiento'],
+        'sexo': _clientData!['sexo'],
+        'nacionalidad': _clientData!['nacionalidad'],
+        'estadoCivil': _clientData!['estadoCivil'],
+        'correo': _clientData!['correo'],
+        'telefonoMovil': _phone.text.trim(),
+        'telefonoAlternativo': _altPhone.text.trim().isEmpty ? null : _altPhone.text.trim(),
+        'domicilio': {
+          'calle': _calle.text.trim(),
+          'numeroExterior': _numExt.text.trim(),
+          'numeroInterior': _numInt.text.trim().isEmpty ? null : _numInt.text.trim(),
+          'colonia': _colonia.text.trim(),
+          'municipio': _municipio.text.trim(),
+          'estado': _estado.text.trim(),
+          'codigoPostal': _cp.text.trim(),
+          'pais': dom['pais'] ?? 'México',
+        },
+        'ocupacion': _ocupacion.text.trim(),
+        'empresa': _empresa.text.trim(),
+        'ingresoMensual': double.parse(_ingreso.text.trim()),
+      });
+
+      setState(() => _success = 'Información actualizada exitosamente.');
+      await _loadProfile();
+    } catch (e) {
+      setState(() => _error = e.toString().replaceAll('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator(color: kBrandNavy));
+    }
+
+    final nombreCompleto = '${_clientData?['nombre'] ?? ''} ${_clientData?['apellidoPaterno'] ?? ''} ${_clientData?['apellidoMaterno'] ?? ''}'.trim();
+    final numeroCuenta = _accountData?['numeroCuenta'] ?? _clientData?['numeroCuenta'] ?? '7420XXXXXXXXXX';
+    final saldo = _accountData?['saldo'] ?? '0.00';
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 820),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Header de la cuenta bancaria
+              Card(
+                elevation: 2,
+                color: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  side: const BorderSide(color: Color(0xFFE5EAF0)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 34,
+                        backgroundColor: const Color(0xFFE8F1F5),
+                        child: const Icon(Icons.person, size: 36, color: kBrandNavy),
+                      ),
+                      const SizedBox(width: 20),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              nombreCompleto.isEmpty ? 'Cliente Bancario' : nombreCompleto,
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20, color: kBrandNavy),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              widget.userEmail,
+                              style: const TextStyle(color: Color(0xFF68788A), fontSize: 13),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 10,
+                              children: [
+                                Chip(
+                                  backgroundColor: const Color(0xFFE8F1F5),
+                                  label: Text('Cuenta: $numeroCuenta', style: const TextStyle(fontWeight: FontWeight.bold, color: kBrandNavy, fontSize: 12)),
+                                  avatar: const Icon(Icons.account_balance, size: 16, color: kBrandNavy),
+                                ),
+                                Chip(
+                                  backgroundColor: const Color(0xFFEDFBF5),
+                                  label: Text('Saldo: \$$saldo MXN', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0F766E), fontSize: 12)),
+                                  avatar: const Icon(Icons.monetization_on, size: 16, color: Color(0xFF0F766E)),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 20),
+
+              // Datos protegidos (Solo Lectura)
+              Card(
+                elevation: 1,
+                color: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: const [
+                          Icon(Icons.shield_outlined, color: kBrandNavy, size: 22),
+                          SizedBox(width: 8),
+                          Text(
+                            'Identificadores Oficiales Protegidos',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: kBrandNavy),
+                          ),
+                          Spacer(),
+                          Chip(
+                            label: Text('Solo lectura', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF68788A))),
+                            backgroundColor: Color(0xFFF1F5F9),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Por normatividad financiera, la CURP, el RFC y el Número de Cuenta bancaria no pueden ser alterados tras su registro.',
+                        style: TextStyle(color: Color(0xFF68788A), fontSize: 12),
+                      ),
+                      const Divider(height: 24),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _readOnlyItem('CURP', _clientData?['curp'] ?? 'Sin registrar'),
+                          ),
+                          Expanded(
+                            child: _readOnlyItem('RFC', _clientData?['rfc'] ?? 'Sin registrar'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _readOnlyItem('Fecha de Nacimiento', _clientData?['fechaNacimiento'] ?? 'N/D'),
+                          ),
+                          Expanded(
+                            child: _readOnlyItem('Sexo', _clientData?['sexo'] ?? 'N/D'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 20),
+
+              // Formulario de edición permitida
+              Card(
+                elevation: 1,
+                color: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: const [
+                            Icon(Icons.edit_note_rounded, color: kAccentBlue, size: 24),
+                            SizedBox(width: 8),
+                            Text(
+                              'Editar Información de Contacto y Domicilio',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: kBrandNavy),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        TextFormField(
+                          controller: _phone,
+                          keyboardType: TextInputType.phone,
+                          maxLength: 10,
+                          decoration: const InputDecoration(labelText: 'Teléfono móvil (10 dígitos) *', counterText: ''),
+                          validator: (v) => v != null && RegExp(r'^\d{10}$').hasMatch(v) ? null : 'Exactamente 10 dígitos numéricos.',
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _altPhone,
+                          keyboardType: TextInputType.phone,
+                          maxLength: 15,
+                          decoration: const InputDecoration(labelText: 'Teléfono alternativo (opcional)', counterText: ''),
+                          validator: (v) {
+                            final trimmed = v?.trim() ?? '';
+                            if (trimmed.isEmpty) return null;
+                            return RegExp(r'^\d{7,15}$').hasMatch(trimmed) ? null : 'Entre 7 y 15 dígitos numéricos.';
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: TextFormField(
+                                controller: _calle,
+                                decoration: const InputDecoration(labelText: 'Calle *'),
+                                validator: (v) => v != null && v.isNotEmpty ? null : 'Requerido.',
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _numExt,
+                                decoration: const InputDecoration(labelText: 'Núm. Ext *'),
+                                validator: (v) => v != null && v.isNotEmpty ? null : 'Requerido.',
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _numInt,
+                                decoration: const InputDecoration(labelText: 'Núm. Int'),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: _colonia,
+                                decoration: const InputDecoration(labelText: 'Colonia *'),
+                                validator: (v) => v != null && v.isNotEmpty ? null : 'Requerido.',
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _municipio,
+                                decoration: const InputDecoration(labelText: 'Municipio/Alcaldía *'),
+                                validator: (v) => v != null && v.isNotEmpty ? null : 'Requerido.',
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: _estado,
+                                decoration: const InputDecoration(labelText: 'Estado *'),
+                                validator: (v) => v != null && v.isNotEmpty ? null : 'Requerido.',
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _cp,
+                                keyboardType: TextInputType.number,
+                                maxLength: 5,
+                                decoration: const InputDecoration(labelText: 'Código Postal *', counterText: ''),
+                                validator: (v) => v != null && RegExp(r'^\d{5}$').hasMatch(v) ? null : '5 dígitos.',
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: _ocupacion,
+                                decoration: const InputDecoration(labelText: 'Ocupación *'),
+                                validator: (v) => v != null && v.isNotEmpty ? null : 'Requerido.',
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _empresa,
+                                decoration: const InputDecoration(labelText: 'Empresa *'),
+                                validator: (v) => v != null && v.isNotEmpty ? null : 'Requerido.',
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _ingreso,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: 'Ingreso Mensual (\$ MXN) *'),
+                          validator: (v) {
+                            final n = double.tryParse(v ?? '');
+                            return n != null && n > 0 ? null : 'Ingreso mayor a cero.';
+                          },
+                        ),
+                        if (_error != null) ...[
+                          const SizedBox(height: 14),
+                          _ErrorBanner(message: _error!),
+                        ],
+                        if (_success != null) ...[
+                          const SizedBox(height: 14),
+                          _NoticeBanner(message: _success!),
+                        ],
+                        const SizedBox(height: 20),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: kGoldButton,
+                            foregroundColor: kTextDark,
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          onPressed: _saving ? null : _saveChanges,
+                          child: _saving
+                              ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2, color: kTextDark))
+                              : const Text('Guardar Modificaciones', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _readOnlyItem(String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF68788A))),
+        const SizedBox(height: 2),
+        Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: kBrandNavy)),
+      ],
+    );
+  }
+}
+
+// -------------------------------------------------------------
+// DIÁLOGO: RECUPERACIÓN DE CONTRASEÑA (2 PASOS)
+// -------------------------------------------------------------
+class _ForgotPasswordDialog extends StatefulWidget {
+  const _ForgotPasswordDialog({required this.api, required this.initialEmail});
+
+  final ApiService api;
+  final String initialEmail;
+
+  @override
+  State<_ForgotPasswordDialog> createState() => _ForgotPasswordDialogState();
+}
+
+class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
+  final _email = TextEditingController();
+  final _code = TextEditingController();
+  final _newPassword = TextEditingController();
+  final _confirmPassword = TextEditingController();
+
+  bool _codeSent = false;
+  bool _loading = false;
+  String? _error;
+  String? _success;
+
+  @override
+  void initState() {
+    super.initState();
+    _email.text = widget.initialEmail;
+  }
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _code.dispose();
+    _newPassword.dispose();
+    _confirmPassword.dispose();
+    super.dispose();
+  }
+
+  Future<void> _requestCode() async {
+    if (!_email.text.contains('@')) {
+      setState(() => _error = 'Escribe un correo electrónico válido.');
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await widget.api.requestPasswordRecovery(_email.text.trim());
+      setState(() {
+        _codeSent = true;
+        _success = 'Código de verificación enviado a tu correo.';
+      });
+    } catch (e) {
+      setState(() => _error = e.toString().replaceAll('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _confirmReset() async {
+    if (_code.text.trim().length != 6) {
+      setState(() => _error = 'El código PIN debe tener 6 dígitos.');
+      return;
+    }
+    final pass = _newPassword.text;
+    if (pass.length < 8 ||
+        !RegExp(r'(?=.*[A-Z])').hasMatch(pass) ||
+        !RegExp(r'(?=.*[a-z])').hasMatch(pass) ||
+        !RegExp(r'(?=.*\d)').hasMatch(pass) ||
+        !RegExp(r'(?=.*[@$!%*?&!#%&\x27()*+,\-./:;<=>?@\[\]^_`{|}~])').hasMatch(pass)) {
+      setState(() => _error = 'La contraseña debe tener mínimo 8 caracteres, mayúscula, minúscula, número y símbolo especial.');
+      return;
+    }
+    if (pass != _confirmPassword.text) {
+      setState(() => _error = 'Las contraseñas no coinciden.');
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await widget.api.confirmPasswordRecovery(
+        _email.text.trim(),
+        _code.text.trim(),
+        pass,
+      );
+      setState(() {
+        _success = '¡Contraseña actualizada con éxito! Ya puedes iniciar sesión.';
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      setState(() => _error = e.toString().replaceAll('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Row(
+        children: const [
+          Icon(Icons.lock_reset_rounded, color: kBrandNavy),
+          SizedBox(width: 10),
+          Text('Restablecer Contraseña', style: TextStyle(color: kBrandNavy, fontWeight: FontWeight.bold, fontSize: 18)),
+        ],
+      ),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!_codeSent) ...[
+                const Text(
+                  'Ingresa tu correo registrado para recibir un código de seguridad de 6 dígitos.',
+                  style: TextStyle(color: Color(0xFF68788A), fontSize: 13),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _email,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    labelText: 'Correo electrónico',
+                    prefixIcon: Icon(Icons.email_outlined, color: kBrandNavy),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: kBrandNavy),
+                  onPressed: _loading ? null : _requestCode,
+                  child: _loading
+                      ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Text('Enviar Código de Seguridad'),
+                ),
+              ] else ...[
+                const Text(
+                  'Ingresa el código PIN de 6 dígitos enviado a tu correo y tu nueva contraseña.',
+                  style: TextStyle(color: Color(0xFF68788A), fontSize: 13),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _code,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 18, letterSpacing: 6, fontWeight: FontWeight.bold),
+                  decoration: const InputDecoration(labelText: 'Código PIN (6 dígitos)', counterText: ''),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _newPassword,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Nueva contraseña'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _confirmPassword,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Confirmar nueva contraseña'),
+                ),
+                const SizedBox(height: 18),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: kGoldButton, foregroundColor: kTextDark),
+                  onPressed: _loading ? null : _confirmReset,
+                  child: _loading
+                      ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kTextDark))
+                      : const Text('Actualizar Contraseña', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                _ErrorBanner(message: _error!),
+              ],
+              if (_success != null) ...[
+                const SizedBox(height: 12),
+                _NoticeBanner(message: _success!),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+      ],
+    );
+  }
+}
+
+// -------------------------------------------------------------
+// DIÁLOGO: RECUPERACIÓN DE SEGUNDO FACTOR (2FA)
+// -------------------------------------------------------------
+class _Recover2faDialog extends StatefulWidget {
+  const _Recover2faDialog({required this.api, required this.initialEmail});
+
+  final ApiService api;
+  final String initialEmail;
+
+  @override
+  State<_Recover2faDialog> createState() => _Recover2faDialogState();
+}
+
+class _Recover2faDialogState extends State<_Recover2faDialog> {
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _code = TextEditingController();
+
+  bool _codeSent = false;
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _email.text = widget.initialEmail;
+  }
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _requestCode() async {
+    if (!_email.text.contains('@') || _password.text.isEmpty) {
+      setState(() => _error = 'Ingresa tu correo y contraseña actuales.');
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await widget.api.request2faRecovery(_email.text.trim(), _password.text);
+      setState(() => _codeSent = true);
+    } catch (e) {
+      setState(() => _error = e.toString().replaceAll('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _confirmReset() async {
+    if (_code.text.trim().length != 6) {
+      setState(() => _error = 'Ingresa el código PIN de 6 dígitos.');
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final res = await widget.api.confirm2faRecovery(_email.text.trim(), _code.text.trim());
+      if (mounted) Navigator.of(context).pop(res);
+    } catch (e) {
+      setState(() => _error = e.toString().replaceAll('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Row(
+        children: const [
+          Icon(Icons.phonelink_erase_rounded, color: kBrandNavy),
+          SizedBox(width: 10),
+          Text('Recuperar 2FA', style: TextStyle(color: kBrandNavy, fontWeight: FontWeight.bold, fontSize: 18)),
+        ],
+      ),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!_codeSent) ...[
+                const Text(
+                  'Si borraste o perdiste tu app Google Authenticator, confirma tu contraseña para recibir un PIN de reseteo a tu correo.',
+                  style: TextStyle(color: Color(0xFF68788A), fontSize: 13),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _email,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(labelText: 'Correo electrónico'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _password,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Contraseña actual'),
+                ),
+                const SizedBox(height: 18),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: kBrandNavy),
+                  onPressed: _loading ? null : _requestCode,
+                  child: _loading
+                      ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Text('Enviar PIN de Recuperación'),
+                ),
+              ] else ...[
+                const Text(
+                  'Ingresa el PIN de 6 dígitos enviado a tu correo para restablecer y generar un nuevo código QR.',
+                  style: TextStyle(color: Color(0xFF68788A), fontSize: 13),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _code,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 18, letterSpacing: 6, fontWeight: FontWeight.bold),
+                  decoration: const InputDecoration(labelText: 'PIN de 6 dígitos', counterText: ''),
+                ),
+                const SizedBox(height: 18),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: kGoldButton, foregroundColor: kTextDark),
+                  onPressed: _loading ? null : _confirmReset,
+                  child: _loading
+                      ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kTextDark))
+                      : const Text('Restablecer 2FA y Ver QR', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                _ErrorBanner(message: _error!),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+      ],
+    );
+  }
+}
+
+// -------------------------------------------------------------
+// CLIENTE API SERVICE COMPLETO
+// -------------------------------------------------------------
+class ApiService {
+  ApiService(String baseUrl) : _baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), '');
+
+  final String _baseUrl;
+
+  Future<Map<String, dynamic>> registerCustomer(Map<String, dynamic> body) async {
+    return _request('/clientes', body: body);
+  }
+
+  Future<Map<String, dynamic>> login(String correo, String password) async {
+    return _request('/auth/login', body: {'correo': correo, 'password': password});
+  }
+
+  Future<Map<String, dynamic>> syncProducts(String token) {
+    return _request('/api/gestopago/sync', body: const {}, token: token);
+  }
+
+  Future<Map<String, dynamic>> verifyTwoFactor(String challengeId, String code) async {
+    return _request('/auth/2fa/verificar', body: {'challengeId': challengeId, 'codigo': code});
+  }
+
+  Future<Map<String, dynamic>> replaceSession(String challengeId) {
+    return _request('/auth/sesion/reemplazar', body: {'challengeId': challengeId});
+  }
+
+  Future<void> logout(String token) async {
+    await _request('/auth/logout', body: const {}, token: token);
+  }
+
+  Future<void> requestPasswordRecovery(String email) async {
+    await _request('/auth/password/recuperar/solicitar', body: {'correo': email});
+  }
+
+  Future<void> confirmPasswordRecovery(String email, String code, String newPassword) async {
+    await _request('/auth/password/recuperar/confirmar', body: {'correo': email, 'codigo': code, 'nuevaPassword': newPassword});
+  }
+
+  Future<void> request2faRecovery(String email, String password) async {
+    await _request('/auth/2fa/recuperar/solicitar', body: {'correo': email, 'password': password});
+  }
+
+  Future<Map<String, dynamic>> confirm2faRecovery(String email, String code) async {
+    return _request('/auth/2fa/recuperar/confirmar', body: {'correo': email, 'codigo': code});
+  }
+
+  Future<void> requestPurchasePin(String token, {required String concept, double? amount}) async {
+    await _request(
+      '/api/gestopago/compra/solicitar-pin',
+      body: {'concepto': concept, 'monto': ?amount},
+      token: token,
+    );
+  }
+
+  Future<Map<String, dynamic>> buyProduct(String token, Map<String, dynamic> body) {
+    return _request('/api/gestopago/compra/ejecutar', body: body, token: token);
+  }
+
+  // Consulta de historial: ahora no requiere accountNumber manual
+  Future<List<Map<String, dynamic>>> history(String token, [String? accountNumber]) async {
+    final response = await http.post(
+      Uri.parse('$_baseUrl/api/gestopago/compra/historial'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode(accountNumber != null && accountNumber.isNotEmpty ? {'numeroCuenta': accountNumber} : <String, dynamic>{}),
+    );
+    final decoded = _decodeResponse(response);
+    final data = decoded['datos'];
+    if (data is! List) {
+      return [];
+    }
+    return data.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  Future<List<Map<String, dynamic>>> products(String token) async {
+    final response = await http.get(
+      Uri.parse('$_baseUrl/api/gestopago/getProductList'),
+      headers: {'Authorization': 'Bearer $token'},
+    );
+    final json = _decodeResponse(response);
+    final data = json['data'];
+    if (data is! List) {
+      throw const ApiException('La respuesta del catálogo no contiene una lista de productos.');
+    }
+    return data.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  Future<Map<String, dynamic>> getCustomer(String token, String email) async {
+    final res = await _request('/clientes/consultar', body: {'bandera': 4, 'correo': email}, token: token);
+    return res;
+  }
+
+  Future<Map<String, dynamic>> getAccountByNumber(String token, String numeroCuenta) async {
+    return _request('/cuentas/consultar', body: {'bandera': 1, 'numeroCuenta': numeroCuenta}, token: token);
+  }
+
+  Future<List<Map<String, dynamic>>> getActiveAccounts(String token) async {
+    final res = await _request('/cuentas/consultar', body: {'bandera': 3}, token: token);
+    final data = res['datos'];
+    if (data is List) {
+      return data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    }
+    return [];
+  }
+
+  Future<Map<String, dynamic>> updateCustomer(String token, Map<String, dynamic> body) async {
+    final response = await http.put(
+      Uri.parse('$_baseUrl/clientes/actualizar'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode(body),
+    );
+    return _decodeResponse(response);
+  }
+
+  Future<Map<String, dynamic>> _request(
+    String path, {
+    required Map<String, dynamic> body,
+    String? token,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$_baseUrl$path'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        if (token != null) 'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode(body),
+    );
+    return _decodeResponse(response);
+  }
+
+  Map<String, dynamic> _decodeResponse(http.Response response) {
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      if (response.statusCode == 401) {
+        throw const ApiException('Sesión no autorizada o token expirado (HTTP 401).');
+      }
+      if (response.statusCode == 403) {
+        throw const ApiException('Acceso denegado por el servidor (HTTP 403).');
+      }
+      throw ApiException(
+        'El backend respondió con HTTP ${response.statusCode} y contenido no válido.',
+      );
+    }
+
+    if (decoded is! Map) {
+      throw ApiException(
+        'El backend respondió con HTTP ${response.statusCode} y un formato inesperado.',
+      );
+    }
+    final result = Map<String, dynamic>.from(decoded);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        (result['mensaje'] ?? 'Error HTTP ${response.statusCode}').toString(),
+      );
+    }
+    final payload = result['datos'];
+    return payload is Map ? Map<String, dynamic>.from(payload) : result;
+  }
+}
+
+class ApiException implements Exception {
+  const ApiException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+class _PurchaseOutcomeBanner extends StatelessWidget {
+  const _PurchaseOutcomeBanner({required this.outcomeType, required this.message});
+  final String outcomeType;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final isPending = outcomeType == 'PENDIENTE';
+    final isComm = outcomeType == 'COMUNICACION';
+
+    final bgColor = isPending
+        ? const Color(0xFFFFFBEB)
+        : (isComm ? const Color(0xFFFFF7ED) : const Color(0xFFFFF0EF));
+    final borderColor = isPending
+        ? const Color(0xFFFDE68A)
+        : (isComm ? const Color(0xFFFED7AA) : const Color(0xFFFFD1CC));
+    final iconColor = isPending
+        ? const Color(0xFFB45309)
+        : (isComm ? const Color(0xFFC2410C) : const Color(0xFFB42318));
+    final title = isPending
+        ? 'Compra Pendiente / Sin Confirmar'
+        : (isComm ? 'Error de Comunicación' : 'Compra Rechazada');
+    final icon = isPending
+        ? Icons.hourglass_top_rounded
+        : (isComm ? Icons.wifi_off_rounded : Icons.cancel_outlined);
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: borderColor),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: iconColor, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(color: iconColor, fontSize: 13, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  message,
+                  style: TextStyle(color: iconColor, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorBanner extends StatelessWidget {
+  const _ErrorBanner({required this.message});
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF0EF),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0xFFFFD1CC)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.error_outline, color: Color(0xFFB42318), size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(color: Color(0xFF8F1D14), fontSize: 13, fontWeight: FontWeight.w500),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+class _NoticeBanner extends StatelessWidget {
+  const _NoticeBanner({required this.message});
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEFF8FF),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0xFFB2DDFF)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.info_outline, color: Color(0xFF175CD3), size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(color: Color(0xFF1849A9), fontSize: 13, fontWeight: FontWeight.w500),
+              ),
+            ),
+          ],
+        ),
+      );
+}
