@@ -601,31 +601,25 @@ class _RegistrationPageState extends State<RegistrationPage> {
           onPressed: _loading ? null : () => Navigator.of(context).pop(),
         ),
       ),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 780),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(28),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE8F1F5),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Icon(Icons.account_balance, color: primaryNavy, size: 28),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 460 ? 14 : 24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 780),
+              child: Card(
+                child: Padding(
+                  padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 460 ? 18 : 28),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            const PuntoListoLogo(size: 50, borderRadius: 12),
+                            const SizedBox(width: 14),
+                            Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: const [
@@ -649,10 +643,10 @@ class _RegistrationPageState extends State<RegistrationPage> {
                       ),
                       const SizedBox(height: 24),
                       _section('1. Identidad Personal', [
-                        _field('nombre', 'Nombre(s) *', hint: 'Solo letras y espacios'),
-                        _field('segundoNombre', 'Segundo nombre (opcional)'),
-                        _field('apellidoPaterno', 'Apellido paterno *', hint: 'Solo letras y espacios'),
-                        _field('apellidoMaterno', 'Apellido materno *', hint: 'Solo letras y espacios'),
+                        _field('nombre', 'Nombre(s) *', hint: 'Ej. Juan Carlos (solo letras, 2-50 caracteres)'),
+                        _field('segundoNombre', 'Segundo nombre (opcional)', hint: 'Ej. Alejandro (solo letras, máx. 50)'),
+                        _field('apellidoPaterno', 'Apellido paterno *', hint: 'Ej. Pérez (solo letras, 2-50 caracteres)'),
+                        _field('apellidoMaterno', 'Apellido materno *', hint: 'Ej. López (solo letras, 2-50 caracteres)'),
                         FormField<DateTime>(
                           validator: (_) => _birthDate == null
                               ? 'Selecciona tu fecha de nacimiento (mayor de 18 años).'
@@ -697,8 +691,8 @@ class _RegistrationPageState extends State<RegistrationPage> {
                           ),
                         ),
                         const SizedBox(height: 14),
-                        _field('curp', 'CURP', hint: '18 caracteres alfanuméricos sin símbolos'),
-                        _field('rfc', 'RFC *', hint: '12 o 13 caracteres alfanuméricos sin símbolos'),
+                        _field('curp', 'CURP', hint: 'Ej. PELJ950520HGTXR09 (18 alfanuméricos, sin símbolos)'),
+                        _field('rfc', 'RFC *', hint: 'Ej. PELJ950520XXX (12-13 alfanuméricos, sin símbolos)'),
                         DropdownButtonFormField<String>(
                           initialValue: _sex,
                           decoration: InputDecoration(
@@ -733,6 +727,34 @@ class _RegistrationPageState extends State<RegistrationPage> {
                           ],
                           onChanged: _loading ? null : (value) => setState(() => _maritalStatus = value),
                           validator: (value) => value == null ? 'Selecciona una opción.' : null,
+                        ),
+                      ]),
+                      _section('2. Contacto Directo', [
+                        _field('correo', 'Correo electrónico (Será tu usuario de acceso) *', hint: 'Ej. usuario@correo.com (máx. 100, sin espacios)', keyboardType: TextInputType.emailAddress),
+                        _field('telefonoMovil', 'Teléfono móvil (10 dígitos para notificaciones) *', hint: 'Ej. 5512345678 (solo 10 dígitos numéricos)', keyboardType: TextInputType.phone),
+                        _field('telefonoAlternativo', 'Teléfono alternativo (opcional)', hint: 'Ej. 4731234567 (solo números, 7-15 dígitos)', keyboardType: TextInputType.phone),
+                      ]),
+                      _section('3. Domicilio Particular y Nacionalidad', [
+                        DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          initialValue: _country,
+                          decoration: const InputDecoration(labelText: 'País *'),
+                          items: kPaisesCatalogo
+                              .map((p) => DropdownMenuItem(value: p, child: Text(p)))
+                              .toList(),
+                          onChanged: _loading
+                              ? null
+                              : (value) {
+                                  if (value == null) return;
+                                  setState(() {
+                                    _country = value;
+                                    _state = null;
+                                    if (_secondNationality == nacionalidadParaPais(value)) {
+                                      _secondNationality = null;
+                                    }
+                                  });
+                                },
+                          validator: (value) => value == null ? 'Selecciona un país.' : null,
                         ),
                         const SizedBox(height: 14),
                         Container(
@@ -791,6 +813,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
                         if (_hasDualNationality) ...[
                           const SizedBox(height: 6),
                           DropdownButtonFormField<String>(
+                            isExpanded: true,
                             key: ValueKey('second-nat-$_country'),
                             initialValue: _secondNationality,
                             decoration: const InputDecoration(labelText: 'Segunda nacionalidad *'),
@@ -804,35 +827,9 @@ class _RegistrationPageState extends State<RegistrationPage> {
                                 : null,
                           ),
                         ],
-                      ]),
-                      _section('2. Contacto Directo', [
-                        _field('correo', 'Correo electrónico (Será tu usuario de acceso) *', keyboardType: TextInputType.emailAddress),
-                        _field('telefonoMovil', 'Teléfono móvil (10 dígitos para notificaciones) *', keyboardType: TextInputType.phone),
-                        _field('telefonoAlternativo', 'Teléfono alternativo (opcional)', keyboardType: TextInputType.phone),
-                      ]),
-                      _section('3. Domicilio Particular', [
-                        DropdownButtonFormField<String>(
-                          initialValue: _country,
-                          decoration: const InputDecoration(labelText: 'País *'),
-                          items: kPaisesCatalogo
-                              .map((p) => DropdownMenuItem(value: p, child: Text(p)))
-                              .toList(),
-                          onChanged: _loading
-                              ? null
-                              : (value) {
-                                  if (value == null) return;
-                                  setState(() {
-                                    _country = value;
-                                    _state = null;
-                                    if (_secondNationality == nacionalidadParaPais(value)) {
-                                      _secondNationality = null;
-                                    }
-                                  });
-                                },
-                          validator: (value) => value == null ? 'Selecciona un país.' : null,
-                        ),
                         const SizedBox(height: 14),
                         DropdownButtonFormField<String>(
+                          isExpanded: true,
                           key: ValueKey('state-$_country'),
                           initialValue: _state,
                           decoration: const InputDecoration(labelText: 'Estado / Entidad Federativa *'),
@@ -843,21 +840,21 @@ class _RegistrationPageState extends State<RegistrationPage> {
                           validator: (value) => value == null ? 'Selecciona una entidad federativa.' : null,
                         ),
                         const SizedBox(height: 14),
-                        _field('municipio', 'Municipio o Alcaldía *', hint: 'Solo letras y espacios (máx. 100)'),
-                        _field('calle', 'Calle *', hint: 'Máximo 100 caracteres'),
-                        _field('numeroExterior', 'Número exterior *', hint: 'Máximo 20 caracteres'),
-                        _field('numeroInterior', 'Número interior (opcional)', hint: 'Máximo 20 caracteres'),
-                        _field('colonia', 'Colonia *', hint: 'Máximo 100 caracteres'),
-                        _field('codigoPostal', 'Código postal (5 dígitos) *', keyboardType: TextInputType.number),
+                        _field('municipio', 'Municipio o Alcaldía *', hint: 'Ej. Guanajuato (solo letras, 2-100 caracteres)'),
+                        _field('calle', 'Calle *', hint: 'Ej. Av. Juárez (2-100 caracteres)'),
+                        _field('numeroExterior', 'Número exterior *', hint: 'Ej. 124-A (1-20 caracteres)'),
+                        _field('numeroInterior', 'Número interior (opcional)', hint: 'Ej. Depto 4B (máx. 20 caracteres)'),
+                        _field('colonia', 'Colonia *', hint: 'Ej. Centro (2-100 caracteres)'),
+                        _field('codigoPostal', 'Código postal (5 dígitos) *', hint: 'Ej. 36000 (5 dígitos numéricos)', keyboardType: TextInputType.number),
                       ]),
                       _section('4. Actividad Laboral e Ingresos', [
-                        _field('ocupacion', 'Ocupación o Profesión *', hint: 'Solo letras y espacios, sin números ni símbolos'),
-                        _field('empresa', 'Empresa o Lugar de Trabajo *', hint: 'Sin símbolos especiales (máx. 100)'),
-                        _field('ingresoMensual', 'Ingreso mensual estimado (\$ MXN) *', hint: 'Solo números (ej. 15000.00)', keyboardType: const TextInputType.numberWithOptions(decimal: true)),
+                        _field('ocupacion', 'Ocupación o Profesión *', hint: 'Ej. Ingeniero en Sistemas (solo letras, 2-100)'),
+                        _field('empresa', 'Empresa o Lugar de Trabajo *', hint: 'Ej. Soluciones Digitales S.A. (2-100 caracteres)'),
+                        _field('ingresoMensual', 'Ingreso mensual estimado (\$ MXN) *', hint: 'Ej. 18500.00 (solo números, máx. 2 decimales)', keyboardType: const TextInputType.numberWithOptions(decimal: true)),
                       ]),
                       _section('5. Credenciales de Seguridad', [
-                        _field('password', 'Contraseña de acceso *', obscure: true),
-                        _field('passwordConfirmacion', 'Confirmar contraseña *', obscure: true),
+                        _field('password', 'Contraseña de acceso *', hint: '8-64 caracteres con mayúscula, minúscula, número y símbolo', obscure: true),
+                        _field('passwordConfirmacion', 'Confirmar contraseña *', hint: 'Repite exactamente la misma contraseña', obscure: true),
                         PasswordRequirementsList(
                           password: _fields['password']!.text,
                           confirmation: _fields['passwordConfirmacion']!.text,
@@ -936,6 +933,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

@@ -125,4 +125,70 @@ void main() {
       expect(icon.color, kSuccessFg);
     }
   });
+
+  testWidgets('Unauthenticated navigation to protected routes redirects to login', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const GestoPagoPwa());
+    final NavigatorState navigator = tester.state(find.byType(Navigator));
+    navigator.pushNamed('/catalogo');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bienvenido'), findsOneWidget);
+  });
+
+  test('Unit tests for input formatters and country/nationality catalogs', () {
+    final upper = UpperCaseTextFormatter().formatEditUpdate(
+      TextEditingValue.empty,
+      const TextEditingValue(text: 'pelj950520'),
+    );
+    expect(upper.text, 'PELJ950520');
+
+    final decValid = DecimalInputFormatter().formatEditUpdate(
+      TextEditingValue.empty,
+      const TextEditingValue(text: r'abc$15000.50'),
+    );
+    expect(decValid.text, '15000.50');
+
+    final decExtraDot = DecimalInputFormatter().formatEditUpdate(
+      const TextEditingValue(text: '150.50'),
+      const TextEditingValue(text: '150.50.'),
+    );
+    expect(decExtraDot.text, '150.50');
+
+    expect(nacionalidadParaPais('México'), 'Mexicana');
+    expect(nacionalidadParaPais('España'), 'Española');
+    expect(estadosParaPais('México').length, 32);
+  });
+
+  testWidgets('Responsive layout on iPhone 17 Pro viewport (393x852) without overflow', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const GestoPagoPwa());
+    expect(find.text('PuntoListo'), findsOneWidget);
+    expect(find.byType(PuntoListoLogo), findsWidgets);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildGestoPagoTheme(),
+        home: DashboardPage(
+          api: ApiService('http://localhost:8080'),
+          token: 'test-token',
+          userEmail: 'cliente@puntolisto.com',
+          loginData: const {},
+          onLogout: () {},
+          onSessionExpired: (_) {},
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.text('PuntoListo'), findsOneWidget);
+  });
 }

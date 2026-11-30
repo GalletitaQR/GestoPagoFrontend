@@ -514,3 +514,34 @@ class _RequirementRow extends StatelessWidget {
     );
   }
 }
+
+/// Logotipo oficial de PuntoListo con respaldo visual seguro
+class PuntoListoLogo extends StatelessWidget {
+  const PuntoListoLogo({this.size = 40, this.borderRadius = 10, super.key});
+
+  final double size;
+  final double borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: Container(
+        width: size,
+        height: size,
+        color: Colors.white,
+        child: Image.asset(
+          'assets/images/puntolisto_logo.jpg',
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => Container(
+            color: kGoldButton,
+            alignment: Alignment.center,
+            child: Icon(Icons.check_circle_rounded, color: kBrandNavy, size: size * 0.6),
+          ),
+        ),
+      ),
+    );
+  }
+}

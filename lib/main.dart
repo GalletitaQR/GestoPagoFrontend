@@ -27,23 +27,24 @@ class GestoPagoPwa extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'GestoPago - Ecosistema de Comercio Digital',
+      title: 'PuntoListo - Pagos y Recargas al Instante',
       debugShowCheckedModeBanner: false,
       initialRoute: '/login',
-      routes: {
-        '/login': (context) => const AccessPage(),
-        '/catalogo': (context) => const AccessPage(),
-        '/compras': (context) => const AccessPage(),
-        '/perfil': (context) => const AccessPage(),
-        '/register': (context) {
-          final apiUrl =
-              ModalRoute.of(context)?.settings.arguments as String? ??
-              _configuredApiUrl;
-          return RegistrationPage(
-            apiUrl: apiUrl,
-            register: (payload) => ApiService(apiUrl).registerCustomer(payload),
+      onGenerateRoute: (settings) {
+        if (settings.name == '/register') {
+          final apiUrl = settings.arguments as String? ?? _configuredApiUrl;
+          return MaterialPageRoute<String>(
+            settings: const RouteSettings(name: '/register'),
+            builder: (_) => RegistrationPage(
+              apiUrl: apiUrl,
+              register: (payload) => ApiService(apiUrl).registerCustomer(payload),
+            ),
           );
-        },
+        }
+        return MaterialPageRoute<void>(
+          settings: const RouteSettings(name: '/login'),
+          builder: (_) => const AccessPage(),
+        );
       },
       theme: buildGestoPagoTheme(),
     );
@@ -59,7 +60,7 @@ class AccessPage extends StatefulWidget {
   State<AccessPage> createState() => _AccessPageState();
 }
 
-class _AccessPageState extends State<AccessPage> {
+class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _code = TextEditingController();
@@ -80,15 +81,47 @@ class _AccessPageState extends State<AccessPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _email.text = widget.initialEmail ?? '';
+    if (kIsWeb) {
+      final path = Uri.base.path;
+      if (path != '/login' && path != '/register') {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          SystemNavigator.routeInformationUpdated(
+            uri: Uri(path: '/login'),
+            replace: true,
+          );
+        });
+      }
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _email.dispose();
     _password.dispose();
     _code.dispose();
     super.dispose();
+  }
+
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation routeInformation) async {
+    final path = routeInformation.uri.path;
+    if (_token != null && (path == '/login' || path == '/' || path.isEmpty)) {
+      await _signOut(notice: 'Sesión cerrada al regresar al inicio de sesión.');
+      return true;
+    }
+    if (_token == null && path != '/login' && path != '/register') {
+      if (kIsWeb) {
+        SystemNavigator.routeInformationUpdated(
+          uri: Uri(path: '/login'),
+          replace: true,
+        );
+      }
+      return true;
+    }
+    return false;
   }
 
   ApiService get _api => ApiService(_configuredApiUrl);
@@ -297,156 +330,154 @@ class _AccessPageState extends State<AccessPage> {
         loginData: _loginUserData ?? {},
         onLogout: () => _signOut(),
         onSessionExpired: (reason) => _signOut(notice: reason),
+        onAccountCancelled: () => _signOut(
+          notice: 'Tu cuenta fue cancelada exitosamente conforme a tus derechos ARCO.',
+        ),
       );
     }
 
     return Scaffold(
       appBar: AppBar(
         title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: kGoldButton,
-                borderRadius: BorderRadius.circular(8),
+          children: const [
+            PuntoListoLogo(size: 32, borderRadius: 8),
+            SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                'PuntoListo',
+                overflow: TextOverflow.ellipsis,
               ),
-              child: const Icon(Icons.account_balance, color: kTextDark, size: 18),
             ),
-            const SizedBox(width: 10),
-            const Text('GestoPago Bancario'),
           ],
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Text(
-                  'COMERCIO DIGITAL',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.8),
+          if (MediaQuery.sizeOf(context).width >= 430)
+            Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Text(
+                    'PAGOS Y RECARGAS',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.8),
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final isWide = constraints.maxWidth >= 900;
-          final authCard = ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: _needsCode ? _twoFactorForm() : _loginForm(),
-              ),
-            ),
-          );
-
-          if (!isWide) {
-            return Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: authCard,
-              ),
-            );
-          }
-
-          return Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1040),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      flex: 5,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 52),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(28),
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [kBrandNavy, Color(0xFF13507A)],
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: kGoldButton,
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: const Icon(Icons.account_balance, color: kTextDark, size: 30),
-                            ),
-                            const SizedBox(height: 28),
-                            const Text(
-                              'GestoPago Digital',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 32,
-                                fontWeight: FontWeight.w800,
-                                height: 1.15,
-                                letterSpacing: -0.6,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            const Text(
-                              'Acceso unificado a tu cuenta, catálogo y pagos digitales.',
-                              style: TextStyle(
-                                color: Color(0xFFD2E3EF),
-                                fontSize: 15,
-                                height: 1.5,
-                              ),
-                            ),
-                            const SizedBox(height: 36),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.lock_outline_rounded, color: kGoldButton, size: 15),
-                                  SizedBox(width: 8),
-                                  Text(
-                                    'Conexión protegida · 2FA',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 36),
-                    Expanded(
-                      flex: 5,
-                      child: Center(child: authCard),
-                    ),
-                  ],
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 900;
+            final isCompact = constraints.maxWidth < 440;
+            final authCard = ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Card(
+                child: Padding(
+                  padding: EdgeInsets.all(isCompact ? 22 : 32),
+                  child: _needsCode ? _twoFactorForm() : _loginForm(),
                 ),
               ),
-            ),
-          );
-        },
+            );
+
+            if (!isWide) {
+              return Center(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.all(isCompact ? 16 : 20),
+                  child: authCard,
+                ),
+              );
+            }
+
+            return Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1040),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        flex: 5,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 52),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(28),
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [kBrandNavy, Color(0xFF13507A)],
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const PuntoListoLogo(size: 72, borderRadius: 18),
+                              const SizedBox(height: 28),
+                              const Text(
+                                'PuntoListo',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.15,
+                                  letterSpacing: -0.6,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'Pagos y recargas al instante en una sola plataforma.',
+                                style: TextStyle(
+                                  color: Color(0xFFD2E3EF),
+                                  fontSize: 15,
+                                  height: 1.5,
+                                ),
+                              ),
+                              const SizedBox(height: 36),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.lock_outline_rounded, color: kGoldButton, size: 15),
+                                    SizedBox(width: 8),
+                                    Text(
+                                      'Conexión protegida · 2FA',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 36),
+                      Expanded(
+                        flex: 5,
+                        child: Center(child: authCard),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -457,19 +488,8 @@ class _AccessPageState extends State<AccessPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFFE8F1F5),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.lock_person_outlined,
-                size: 38,
-                color: kBrandNavy,
-              ),
-            ),
+          const Center(
+            child: PuntoListoLogo(size: 64, borderRadius: 16),
           ),
           const SizedBox(height: 16),
           Text(
@@ -495,6 +515,7 @@ class _AccessPageState extends State<AccessPage> {
             ],
             decoration: const InputDecoration(
               labelText: 'Correo electrónico',
+              hintText: 'Ej. usuario@correo.com',
               counterText: '',
               prefixIcon: Icon(Icons.email_outlined, color: kBrandNavy),
             ),
@@ -511,6 +532,7 @@ class _AccessPageState extends State<AccessPage> {
             autofillHints: const [AutofillHints.password],
             decoration: InputDecoration(
               labelText: 'Contraseña',
+              hintText: 'Ingresa tu contraseña de acceso',
               counterText: '',
               prefixIcon: const Icon(Icons.lock_outline, color: kBrandNavy),
               suffixIcon: IconButton(
@@ -707,6 +729,7 @@ class _AccessPageState extends State<AccessPage> {
           style: const TextStyle(fontSize: 22, letterSpacing: 8, fontWeight: FontWeight.bold, color: kBrandNavy),
           decoration: const InputDecoration(
             labelText: 'Código de 6 dígitos',
+            hintText: 'Ej. 123456',
             counterText: '',
             prefixIcon: Icon(Icons.key, color: kBrandNavy),
           ),
@@ -751,9 +774,6 @@ class _AccessPageState extends State<AccessPage> {
   }
 }
 
-// -------------------------------------------------------------
-// DASHBOARD PRINCIPAL CON NAVEGACIÓN Y RUTAS WEB
-// -------------------------------------------------------------
 class DashboardPage extends StatefulWidget {
   const DashboardPage({
     required this.api,
@@ -762,6 +782,7 @@ class DashboardPage extends StatefulWidget {
     required this.loginData,
     required this.onLogout,
     required this.onSessionExpired,
+    this.onAccountCancelled,
     super.key,
   });
 
@@ -771,6 +792,7 @@ class DashboardPage extends StatefulWidget {
   final Map<String, dynamic> loginData;
   final VoidCallback onLogout;
   final void Function(String reason) onSessionExpired;
+  final VoidCallback? onAccountCancelled;
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -987,6 +1009,7 @@ class _DashboardPageState extends State<DashboardPage> {
           onUnauthorized: () => _handleSessionExpired(
             'Tu sesión expiró por inactividad o se abrió en otro dispositivo.',
           ),
+          onAccountCancelled: widget.onAccountCancelled ?? widget.onLogout,
         ),
       ],
     );
@@ -1017,26 +1040,20 @@ class _DashboardPageState extends State<DashboardPage> {
                 appBar: AppBar(
                   title: Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(7),
-                        decoration: BoxDecoration(
-                          color: kGoldButton,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(Icons.account_balance, color: kTextDark, size: 19),
-                      ),
-                      const SizedBox(width: 12),
+                      const PuntoListoLogo(size: 34, borderRadius: 9),
+                      const SizedBox(width: 10),
                       Flexible(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'GestoPago Digital',
+                              'PuntoListo',
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
                             ),
                             Text(
                               'Ruta: $_currentRouteName',
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontSize: 11, color: kGoldButton, fontWeight: FontWeight.w600),
                             ),
                           ],
@@ -1204,7 +1221,6 @@ class _DashboardPageState extends State<DashboardPage> {
 
     return Column(
       children: [
-        // Barra superior con filtros y botón de sincronizar
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
           decoration: const BoxDecoration(
@@ -1233,25 +1249,40 @@ class _DashboardPageState extends State<DashboardPage> {
                 ],
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      decoration: const InputDecoration(
-                        hintText: 'Buscar recarga o servicio (ej. Telcel, CFE, Movistar)...',
-                        prefixIcon: Icon(Icons.search, color: kBrandNavy),
-                        isDense: true,
-                      ),
-                      onChanged: (val) => setState(() => _searchQuery = val.trim()),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final searchField = TextField(
+                    decoration: const InputDecoration(
+                      hintText: 'Buscar recarga o servicio (ej. Telcel, CFE)...',
+                      prefixIcon: Icon(Icons.search, color: kBrandNavy),
+                      isDense: true,
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  FilledButton.icon(
+                    onChanged: (val) => setState(() => _searchQuery = val.trim()),
+                  );
+                  final syncButton = FilledButton.icon(
                     onPressed: _syncProductsWithProvider,
                     icon: const Icon(Icons.sync, size: 18),
                     label: const Text('Sincronizar'),
-                  ),
-                ],
+                  );
+
+                  if (constraints.maxWidth < 460) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        searchField,
+                        const SizedBox(height: 10),
+                        syncButton,
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: searchField),
+                      const SizedBox(width: 12),
+                      syncButton,
+                    ],
+                  );
+                },
               ),
               if (sortedCategories.isNotEmpty) ...[
                 const SizedBox(height: 10),
@@ -1290,7 +1321,6 @@ class _DashboardPageState extends State<DashboardPage> {
             child: _ErrorBanner(message: _error!),
           ),
 
-        // Listado de productos en Grid responsive
         Expanded(
           child: filtered.isEmpty
               ? Center(
@@ -1318,13 +1348,14 @@ class _DashboardPageState extends State<DashboardPage> {
                   builder: (context, constraints) {
                     final width = constraints.maxWidth;
                     final crossAxisCount = width > 1100 ? 4 : (width > 750 ? 3 : (width > 480 ? 2 : 1));
+                    final cardExtent = crossAxisCount == 1 ? 215.0 : 240.0;
                     return GridView.builder(
-                      padding: const EdgeInsets.all(20),
+                      padding: EdgeInsets.all(width < 460 ? 14 : 20),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: crossAxisCount,
-                        crossAxisSpacing: 16,
-                        mainAxisSpacing: 16,
-                        childAspectRatio: 0.85,
+                        crossAxisSpacing: 14,
+                        mainAxisSpacing: 14,
+                        mainAxisExtent: cardExtent,
                       ),
                       itemCount: filtered.length,
                       itemBuilder: (context, index) {
@@ -1343,9 +1374,6 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 }
 
-// -------------------------------------------------------------
-// TARJETA DE PRODUCTO (CATÁLOGO)
-// -------------------------------------------------------------
 class _ProductCard extends StatelessWidget {
   const _ProductCard({required this.product, required this.onBuy});
 
@@ -1548,9 +1576,6 @@ class _ProductCard extends StatelessWidget {
   }
 }
 
-// -------------------------------------------------------------
-// MODAL DE COMPRA (SIN PEDIR NÚMERO DE CUENTA)
-// -------------------------------------------------------------
 class _PurchaseDialog extends StatefulWidget {
   const _PurchaseDialog({
     required this.api,
@@ -1764,6 +1789,7 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
                 ],
                 decoration: const InputDecoration(
                   labelText: 'Teléfono celular destino (10 dígitos) *',
+                  hintText: 'Ej. 5512345678 (solo 10 dígitos numéricos)',
                   prefixIcon: Icon(Icons.phone_android, color: kBrandNavy),
                   counterText: '',
                 ),
@@ -1779,6 +1805,7 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
                   ],
                   decoration: const InputDecoration(
                     labelText: 'Referencia / Contrato del servicio *',
+                    hintText: 'Ej. 1234567890 (alfanumérico y guion, máx. 100)',
                     prefixIcon: Icon(Icons.receipt_outlined, color: kBrandNavy),
                     counterText: '',
                   ),
@@ -1794,6 +1821,7 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
                   ],
                   decoration: const InputDecoration(
                     labelText: 'Monto a pagar (\$ MXN) *',
+                    hintText: 'Ej. 250.00 (mayor a cero, máx. 2 decimales)',
                     prefixIcon: Icon(Icons.attach_money, color: kBrandNavy),
                     counterText: '',
                   ),
@@ -1817,10 +1845,15 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
                   controller: _pin,
                   keyboardType: TextInputType.number,
                   maxLength: 6,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(6),
+                  ],
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 20, letterSpacing: 6, fontWeight: FontWeight.bold, color: kBrandNavy),
                   decoration: const InputDecoration(
                     labelText: 'PIN de 6 dígitos recibido por correo',
+                    hintText: 'Ej. 123456',
                     counterText: '',
                     prefixIcon: Icon(Icons.pin, color: kBrandNavy),
                   ),
@@ -1883,9 +1916,6 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
   }
 }
 
-// -------------------------------------------------------------
-// PESTAÑA: HISTORIAL DE COMPRAS (SIN PEDIR NÚMERO DE CUENTA)
-// -------------------------------------------------------------
 class _HistoryView extends StatefulWidget {
   const _HistoryView({
     required this.api,
@@ -2233,9 +2263,6 @@ class _HistoryViewState extends State<_HistoryView> {
   }
 }
 
-// -------------------------------------------------------------
-// PESTAÑA: CUENTA DE CLIENTE (PERFIL Y EDICIÓN RESTRINGIDA)
-// -------------------------------------------------------------
 class _CustomerAccountView extends StatefulWidget {
   const _CustomerAccountView({
     required this.api,
@@ -2243,6 +2270,7 @@ class _CustomerAccountView extends StatefulWidget {
     required this.userEmail,
     required this.refreshSignal,
     required this.onUnauthorized,
+    required this.onAccountCancelled,
   });
 
   final ApiService api;
@@ -2250,6 +2278,7 @@ class _CustomerAccountView extends StatefulWidget {
   final String userEmail;
   final int refreshSignal;
   final VoidCallback onUnauthorized;
+  final VoidCallback onAccountCancelled;
 
   @override
   State<_CustomerAccountView> createState() => _CustomerAccountViewState();
@@ -2263,7 +2292,6 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
   String? _error;
   String? _success;
 
-  // Controladores de campos editables:
   final _phone = TextEditingController();
   final _altPhone = TextEditingController();
   final _calle = TextEditingController();
@@ -2429,6 +2457,61 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
     }
   }
 
+  Future<void> _cancelAccountArco() async {
+    final clientId = int.tryParse('${_clientData?['id']}');
+    if (clientId == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: kErrorFg),
+            SizedBox(width: 10),
+            Expanded(child: Text('Cancelar Cuenta (Derechos ARCO)')),
+          ],
+        ),
+        content: const Text(
+          'Conforme a tus derechos ARCO (Acceso, Rectificación, Cancelación y Oposición), '
+          'al confirmar se dará de baja tu cuenta bancaria, se revocará tu acceso web y móvil '
+          'y se suspenderá el tratamiento activo de tus datos personales.\n\n'
+          '¿Deseas cancelar definitivamente tu cuenta?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Conservar cuenta'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: kErrorFg, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Sí, cancelar mi cuenta'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.api.cancelCustomerAccount(widget.token, clientId);
+      if (mounted) widget.onAccountCancelled();
+    } on ApiException catch (e) {
+      if (e.statusCode == 401) {
+        widget.onUnauthorized();
+        return;
+      }
+      setState(() => _error = e.message);
+    } catch (e) {
+      setState(() => _error = e.toString().replaceAll('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) {
@@ -2447,7 +2530,6 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Tarjeta Digital Bancaria (Fintech Hero Card)
               Container(
                 padding: const EdgeInsets.all(26),
                 decoration: BoxDecoration(
@@ -2541,8 +2623,6 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
               ),
 
               const SizedBox(height: 20),
-
-              // Datos protegidos (Solo Lectura)
               Card(
                 elevation: 1,
                 color: Colors.white,
@@ -2601,8 +2681,6 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
               ),
 
               const SizedBox(height: 20),
-
-              // Formulario de edición permitida
               Card(
                 elevation: 1,
                 color: Colors.white,
@@ -2633,7 +2711,11 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                             FilteringTextInputFormatter.digitsOnly,
                             LengthLimitingTextInputFormatter(10),
                           ],
-                          decoration: const InputDecoration(labelText: 'Teléfono móvil (10 dígitos) *', counterText: ''),
+                          decoration: const InputDecoration(
+                            labelText: 'Teléfono móvil (10 dígitos) *',
+                            hintText: 'Ej. 5512345678 (solo 10 dígitos)',
+                            counterText: '',
+                          ),
                           validator: (v) => v != null && RegExp(r'^\d{10}$').hasMatch(v) ? null : 'Exactamente 10 dígitos numéricos.',
                         ),
                         const SizedBox(height: 14),
@@ -2645,7 +2727,11 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                             FilteringTextInputFormatter.digitsOnly,
                             LengthLimitingTextInputFormatter(15),
                           ],
-                          decoration: const InputDecoration(labelText: 'Teléfono alternativo (opcional)', counterText: ''),
+                          decoration: const InputDecoration(
+                            labelText: 'Teléfono alternativo (opcional)',
+                            hintText: 'Ej. 4731234567 (7-15 dígitos)',
+                            counterText: '',
+                          ),
                           validator: (v) {
                             final trimmed = v?.trim() ?? '';
                             if (trimmed.isEmpty) return null;
@@ -2653,164 +2739,231 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                           },
                         ),
                         const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 2,
-                              child: TextFormField(
-                                controller: _calle,
-                                maxLength: 100,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,#-]')),
-                                  LengthLimitingTextInputFormatter(100),
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final isCompact = constraints.maxWidth < 520;
+                            final calleField = TextFormField(
+                              controller: _calle,
+                              maxLength: 100,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,#-]')),
+                                LengthLimitingTextInputFormatter(100),
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Calle *',
+                                hintText: 'Ej. Av. Juárez (2-100)',
+                                counterText: '',
+                              ),
+                              validator: (v) => v != null && v.trim().length >= 2 ? null : 'Entre 2 y 100 caracteres.',
+                            );
+                            final numExtField = TextFormField(
+                              controller: _numExt,
+                              maxLength: 20,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s/-]')),
+                                LengthLimitingTextInputFormatter(20),
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Núm. Ext *',
+                                hintText: 'Ej. 124-A',
+                                counterText: '',
+                              ),
+                              validator: (v) => v != null && v.trim().isNotEmpty ? null : 'Requerido.',
+                            );
+                            final numIntField = TextFormField(
+                              controller: _numInt,
+                              maxLength: 20,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s/-]')),
+                                LengthLimitingTextInputFormatter(20),
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Núm. Int',
+                                hintText: 'Ej. 4B',
+                                counterText: '',
+                              ),
+                            );
+                            final coloniaField = TextFormField(
+                              controller: _colonia,
+                              maxLength: 100,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,-]')),
+                                LengthLimitingTextInputFormatter(100),
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Colonia *',
+                                hintText: 'Ej. Centro (2-100)',
+                                counterText: '',
+                              ),
+                              validator: (v) => v != null && v.trim().length >= 2 ? null : 'Entre 2 y 100 caracteres.',
+                            );
+                            final municipioField = TextFormField(
+                              controller: _municipio,
+                              maxLength: 100,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s.-]')),
+                                LengthLimitingTextInputFormatter(100),
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Municipio/Alcaldía *',
+                                hintText: 'Ej. Guanajuato (solo letras)',
+                                counterText: '',
+                              ),
+                              validator: (v) => v != null &&
+                                      v.trim().length >= 2 &&
+                                      RegExp(r'^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s.-]+$').hasMatch(v.trim())
+                                  ? null
+                                  : 'Solo letras y espacios.',
+                            );
+                            final countryField = DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              initialValue: _selectedCountry,
+                              decoration: const InputDecoration(labelText: 'País *'),
+                              items: kPaisesCatalogo
+                                  .map((p) => DropdownMenuItem(value: p, child: Text(p)))
+                                  .toList(),
+                              onChanged: _saving
+                                  ? null
+                                  : (value) {
+                                      if (value == null) return;
+                                      setState(() {
+                                        _selectedCountry = value;
+                                        _selectedState = null;
+                                      });
+                                    },
+                              validator: (v) => v == null ? 'Requerido.' : null,
+                            );
+                            final stateField = DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              key: ValueKey('profile-state-$_selectedCountry'),
+                              initialValue: _selectedState,
+                              decoration: const InputDecoration(labelText: 'Estado *'),
+                              items: estadosParaPais(_selectedCountry, currentEstado: _selectedState)
+                                  .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                                  .toList(),
+                              onChanged: _saving ? null : (v) => setState(() => _selectedState = v),
+                              validator: (v) => v == null ? 'Requerido.' : null,
+                            );
+                            final cpField = TextFormField(
+                              controller: _cp,
+                              keyboardType: TextInputType.number,
+                              maxLength: 5,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                                LengthLimitingTextInputFormatter(5),
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Código Postal *',
+                                hintText: 'Ej. 36000 (5 dígitos)',
+                                counterText: '',
+                              ),
+                              validator: (v) => v != null && RegExp(r'^\d{5}$').hasMatch(v) ? null : '5 dígitos numéricos.',
+                            );
+                            final ocupacionField = TextFormField(
+                              controller: _ocupacion,
+                              maxLength: 100,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]')),
+                                LengthLimitingTextInputFormatter(100),
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Ocupación *',
+                                hintText: 'Ej. Ingeniero (solo letras)',
+                                counterText: '',
+                              ),
+                              validator: (v) => v != null &&
+                                      v.trim().length >= 2 &&
+                                      RegExp(r'^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$').hasMatch(v.trim())
+                                  ? null
+                                  : 'Solo letras, sin números ni símbolos.',
+                            );
+                            final empresaField = TextFormField(
+                              controller: _empresa,
+                              maxLength: 100,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,-]')),
+                                LengthLimitingTextInputFormatter(100),
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Empresa *',
+                                hintText: 'Ej. Soluciones Digitales S.A.',
+                                counterText: '',
+                              ),
+                              validator: (v) => v != null && v.trim().length >= 2 ? null : 'Entre 2 y 100 caracteres.',
+                            );
+
+                            if (isCompact) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  calleField,
+                                  const SizedBox(height: 14),
+                                  Row(
+                                    children: [
+                                      Expanded(child: numExtField),
+                                      const SizedBox(width: 10),
+                                      Expanded(child: numIntField),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 14),
+                                  coloniaField,
+                                  const SizedBox(height: 14),
+                                  municipioField,
+                                  const SizedBox(height: 14),
+                                  countryField,
+                                  const SizedBox(height: 14),
+                                  stateField,
+                                  const SizedBox(height: 14),
+                                  cpField,
+                                  const SizedBox(height: 14),
+                                  ocupacionField,
+                                  const SizedBox(height: 14),
+                                  empresaField,
                                 ],
-                                decoration: const InputDecoration(labelText: 'Calle *', counterText: ''),
-                                validator: (v) => v != null && v.trim().length >= 2 ? null : 'Entre 2 y 100 caracteres.',
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: TextFormField(
-                                controller: _numExt,
-                                maxLength: 20,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s/-]')),
-                                  LengthLimitingTextInputFormatter(20),
-                                ],
-                                decoration: const InputDecoration(labelText: 'Núm. Ext *', counterText: ''),
-                                validator: (v) => v != null && v.trim().isNotEmpty ? null : 'Requerido.',
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: TextFormField(
-                                controller: _numInt,
-                                maxLength: 20,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s/-]')),
-                                  LengthLimitingTextInputFormatter(20),
-                                ],
-                                decoration: const InputDecoration(labelText: 'Núm. Int', counterText: ''),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
-                                controller: _colonia,
-                                maxLength: 100,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,-]')),
-                                  LengthLimitingTextInputFormatter(100),
-                                ],
-                                decoration: const InputDecoration(labelText: 'Colonia *', counterText: ''),
-                                validator: (v) => v != null && v.trim().length >= 2 ? null : 'Entre 2 y 100 caracteres.',
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: TextFormField(
-                                controller: _municipio,
-                                maxLength: 100,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(RegExp(r'[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s.-]')),
-                                  LengthLimitingTextInputFormatter(100),
-                                ],
-                                decoration: const InputDecoration(labelText: 'Municipio/Alcaldía *', counterText: ''),
-                                validator: (v) => v != null &&
-                                        v.trim().length >= 2 &&
-                                        RegExp(r'^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s.-]+$').hasMatch(v.trim())
-                                    ? null
-                                    : 'Solo letras y espacios.',
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: DropdownButtonFormField<String>(
-                                initialValue: _selectedCountry,
-                                decoration: const InputDecoration(labelText: 'País *'),
-                                items: kPaisesCatalogo
-                                    .map((p) => DropdownMenuItem(value: p, child: Text(p)))
-                                    .toList(),
-                                onChanged: _saving
-                                    ? null
-                                    : (value) {
-                                        if (value == null) return;
-                                        setState(() {
-                                          _selectedCountry = value;
-                                          _selectedState = null;
-                                        });
-                                      },
-                                validator: (v) => v == null ? 'Requerido.' : null,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: DropdownButtonFormField<String>(
-                                key: ValueKey('profile-state-$_selectedCountry'),
-                                initialValue: _selectedState,
-                                decoration: const InputDecoration(labelText: 'Estado *'),
-                                items: estadosParaPais(_selectedCountry, currentEstado: _selectedState)
-                                    .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                                    .toList(),
-                                onChanged: _saving ? null : (v) => setState(() => _selectedState = v),
-                                validator: (v) => v == null ? 'Requerido.' : null,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        TextFormField(
-                          controller: _cp,
-                          keyboardType: TextInputType.number,
-                          maxLength: 5,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                            LengthLimitingTextInputFormatter(5),
-                          ],
-                          decoration: const InputDecoration(labelText: 'Código Postal *', counterText: ''),
-                          validator: (v) => v != null && RegExp(r'^\d{5}$').hasMatch(v) ? null : '5 dígitos numéricos.',
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
-                                controller: _ocupacion,
-                                maxLength: 100,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(RegExp(r'[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]')),
-                                  LengthLimitingTextInputFormatter(100),
-                                ],
-                                decoration: const InputDecoration(labelText: 'Ocupación *', counterText: ''),
-                                validator: (v) => v != null &&
-                                        v.trim().length >= 2 &&
-                                        RegExp(r'^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$').hasMatch(v.trim())
-                                    ? null
-                                    : 'Solo letras, sin números ni símbolos.',
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: TextFormField(
-                                controller: _empresa,
-                                maxLength: 100,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,-]')),
-                                  LengthLimitingTextInputFormatter(100),
-                                ],
-                                decoration: const InputDecoration(labelText: 'Empresa *', counterText: ''),
-                                validator: (v) => v != null && v.trim().length >= 2 ? null : 'Entre 2 y 100 caracteres.',
-                              ),
-                            ),
-                          ],
+                              );
+                            }
+
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(flex: 2, child: calleField),
+                                    const SizedBox(width: 10),
+                                    Expanded(child: numExtField),
+                                    const SizedBox(width: 10),
+                                    Expanded(child: numIntField),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+                                Row(
+                                  children: [
+                                    Expanded(child: coloniaField),
+                                    const SizedBox(width: 10),
+                                    Expanded(child: municipioField),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+                                Row(
+                                  children: [
+                                    Expanded(child: countryField),
+                                    const SizedBox(width: 10),
+                                    Expanded(child: stateField),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+                                cpField,
+                                const SizedBox(height: 14),
+                                Row(
+                                  children: [
+                                    Expanded(child: ocupacionField),
+                                    const SizedBox(width: 10),
+                                    Expanded(child: empresaField),
+                                  ],
+                                ),
+                              ],
+                            );
+                          },
                         ),
                         const SizedBox(height: 14),
                         TextFormField(
@@ -2821,7 +2974,11 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                             DecimalInputFormatter(),
                             LengthLimitingTextInputFormatter(11),
                           ],
-                          decoration: const InputDecoration(labelText: 'Ingreso Mensual (\$ MXN) *', counterText: ''),
+                          decoration: const InputDecoration(
+                            labelText: 'Ingreso Mensual (\$ MXN) *',
+                            hintText: 'Ej. 18500.00 (solo números)',
+                            counterText: '',
+                          ),
                           validator: (v) {
                             final n = double.tryParse(v ?? '');
                             return n != null && n > 0 && n <= 99999999.99
@@ -2855,6 +3012,44 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                   ),
                 ),
               ),
+              const SizedBox(height: 20),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(Icons.gavel_rounded, color: kErrorFg, size: 22),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Derechos ARCO — Cancelación de Cuenta',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: kBrandNavy),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Puedes ejercer tu derecho de cancelación conforme a la LFPDPPP para dar de baja tu cuenta y credenciales de acceso.',
+                        style: TextStyle(color: kTextMuted, fontSize: 13),
+                      ),
+                      const SizedBox(height: 14),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: kErrorFg,
+                          side: const BorderSide(color: kErrorFg),
+                        ),
+                        onPressed: _saving ? null : _cancelAccountArco,
+                        icon: const Icon(Icons.delete_forever_outlined),
+                        label: const Text('Cancelar mi cuenta (Derechos ARCO)'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -2874,9 +3069,6 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
   }
 }
 
-// -------------------------------------------------------------
-// DIÁLOGO: RECUPERACIÓN DE CONTRASEÑA (2 PASOS)
-// -------------------------------------------------------------
 class _ForgotPasswordDialog extends StatefulWidget {
   const _ForgotPasswordDialog({required this.api, required this.initialEmail});
 
@@ -3129,9 +3321,6 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
   }
 }
 
-// -------------------------------------------------------------
-// DIÁLOGO: RECUPERACIÓN DE SEGUNDO FACTOR (2FA)
-// -------------------------------------------------------------
 class _Recover2faDialog extends StatefulWidget {
   const _Recover2faDialog({required this.api, required this.initialEmail});
 
@@ -3287,9 +3476,6 @@ class _Recover2faDialogState extends State<_Recover2faDialog> {
   }
 }
 
-// -------------------------------------------------------------
-// CLIENTE API SERVICE COMPLETO
-// -------------------------------------------------------------
 class ApiService {
   ApiService(String baseUrl) : _baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), '');
 
@@ -3351,7 +3537,6 @@ class ApiService {
     return _request('/api/gestopago/compra/ejecutar', body: body, token: token);
   }
 
-  // Consulta de historial: ahora no requiere accountNumber manual
   Future<List<Map<String, dynamic>>> history(String token, [String? accountNumber]) async {
     final response = await http.post(
       Uri.parse('$_baseUrl/api/gestopago/compra/historial'),
@@ -3410,6 +3595,23 @@ class ApiService {
         'Authorization': 'Bearer $token',
       },
       body: jsonEncode(body),
+    );
+    return _decodeResponse(response);
+  }
+
+  Future<Map<String, dynamic>> cancelCustomerAccount(String token, int clientId) async {
+    final response = await http.put(
+      Uri.parse('$_baseUrl/clientes/eliminar'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({
+        'id': clientId,
+        'bandera': 1,
+        'motivo': 'Cancelación voluntaria - Derechos ARCO',
+      }),
     );
     return _decodeResponse(response);
   }
