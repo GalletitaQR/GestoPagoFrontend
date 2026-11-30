@@ -46,3 +46,34 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Archivos de caché y configuración local de Firebase
+.firebase/
+firebase-debug.log
+firebase-debug.*.log
+firestore-debug.log
+ui-debug.log
+pubsub-debug.log
+database-debug.log
+
+# Emuladores de Firebase
+firebase-*.zip
+emulator-ui/
+
+# Firebase Hosting
+*.cache
+hosting/.cache
+
+# Cloud Functions
+functions/node_modules/
+functions/.env
+functions/.env.*
+functions/.runtimeconfig.json
+
+# Credenciales y llaves de servicio (MUY IMPORTANTE)
+*firebase-adminsdk*.json
+serviceAccountKey.json
+.env
+.env
+.env.*
+
