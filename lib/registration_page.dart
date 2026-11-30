@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'theme.dart';
 
 class RegistrationPage extends StatefulWidget {
   const RegistrationPage({
@@ -21,6 +24,10 @@ class _RegistrationPageState extends State<RegistrationPage> {
   };
   String? _sex;
   String? _maritalStatus;
+  String _country = 'México';
+  String? _state;
+  bool _hasDualNationality = false;
+  String? _secondNationality;
   DateTime? _birthDate;
   bool _acceptedPrivacy = false;
   bool _loading = false;
@@ -35,7 +42,6 @@ class _RegistrationPageState extends State<RegistrationPage> {
     'apellidoMaterno',
     'curp',
     'rfc',
-    'nacionalidad',
     'correo',
     'telefonoMovil',
     'telefonoAlternativo',
@@ -47,24 +53,28 @@ class _RegistrationPageState extends State<RegistrationPage> {
     'numeroInterior',
     'colonia',
     'municipio',
-    'estado',
     'codigoPostal',
-    'pais',
     'password',
     'passwordConfirmacion',
   ];
 
-  static const Color primaryNavy = Color(0xFF0B3C5D);
-  static const Color textDark = Color(0xFF1D2731);
-  static const Color accentBlue = Color(0xFF328CC1);
-  static const Color goldAccent = Color(0xFFD9B310);
-  static const Color bgSurface = Color(0xFFF4F7F9);
+  static const Color primaryNavy = kBrandNavy;
+  static const Color textDark = kTextDark;
+  static const Color accentBlue = kAccentBlue;
+  static const Color goldAccent = kGoldButton;
+  static const Color bgSurface = kBgSurface;
+
+  String get _computedNationality {
+    final primary = nacionalidadParaPais(_country);
+    if (_hasDualNationality && _secondNationality != null && _secondNationality!.isNotEmpty) {
+      return '$primary y $_secondNationality';
+    }
+    return primary;
+  }
 
   @override
   void initState() {
     super.initState();
-    _fields['pais']!.text = 'México';
-    _fields['nacionalidad']!.text = 'Mexicana';
   }
 
   @override
@@ -107,7 +117,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
           return 'La CURP debe tener exactamente 18 caracteres.';
         }
         if (!RegExp(r'^[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d$').hasMatch(upper)) {
-          return 'Formato de CURP inválido (ej. AAAA000000HAAAAAA0).';
+          return 'CURP inválida; solo alfanuméricos sin símbolos (ej. AAAA000000HAAAAAA0).';
         }
         break;
 
@@ -116,8 +126,17 @@ class _RegistrationPageState extends State<RegistrationPage> {
         if (upper.length < 12 || upper.length > 13) {
           return 'El RFC debe contener 12 o 13 caracteres.';
         }
-        if (!RegExp(r'^[A-Z&Ñ]{3,4}\d{6}[A-Z0-9]{3}$').hasMatch(upper)) {
-          return 'Formato de RFC inválido (ej. AAA000000XXX o AAAA000000XXX).';
+        if (!RegExp(r'^[A-ZÑ]{3,4}\d{6}[A-Z0-9]{3}$').hasMatch(upper)) {
+          return 'RFC inválido; sin símbolos especiales (ej. AAAA000000XXX).';
+        }
+        break;
+
+      case 'nacionalidad':
+        if (value.length < 2 || value.length > 50) {
+          return 'Debe tener entre 2 y 50 caracteres.';
+        }
+        if (!RegExp(r'^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$').hasMatch(value)) {
+          return 'La nacionalidad solo permite letras y espacios.';
         }
         break;
 
@@ -138,7 +157,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
 
       case 'telefonoAlternativo':
         if (value.isNotEmpty && !RegExp(r'^\d{7,15}$').hasMatch(value)) {
-          return 'El teléfono alternativo debe tener entre 7 y 15 dígitos.';
+          return 'El teléfono alternativo debe tener entre 7 y 15 dígitos numéricos.';
         }
         break;
 
@@ -148,16 +167,34 @@ class _RegistrationPageState extends State<RegistrationPage> {
         }
         break;
 
+      case 'ocupacion':
+        if (value.length < 2 || value.length > 100) {
+          return 'Debe tener entre 2 y 100 caracteres.';
+        }
+        if (!RegExp(r'^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$').hasMatch(value)) {
+          return 'La ocupación solo permite letras y espacios, sin números ni símbolos.';
+        }
+        break;
+
+      case 'empresa':
+        if (value.length < 2 || value.length > 100) {
+          return 'Debe tener entre 2 y 100 caracteres.';
+        }
+        if (!RegExp(r'^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,-]+$').hasMatch(value)) {
+          return 'La empresa contiene símbolos especiales no permitidos.';
+        }
+        break;
+
       case 'ingresoMensual':
         final amount = double.tryParse(value);
-        if (amount == null || !amount.isFinite || amount <= 0) {
-          return 'Escribe un ingreso mensual válido mayor a cero.';
+        if (amount == null || !amount.isFinite || amount <= 0 || amount > 99999999.99) {
+          return 'Escribe un ingreso numérico válido entre \$0.01 y \$99,999,999.99.';
         }
         break;
 
       case 'password':
-        if (value.length < 8) {
-          return 'Mínimo 8 caracteres.';
+        if (value.length < 8 || value.length > 64) {
+          return 'Debe tener entre 8 y 64 caracteres.';
         }
         if (!RegExp(r'(?=.*[A-Z])').hasMatch(value)) {
           return 'Debe incluir al menos una letra mayúscula.';
@@ -180,17 +217,39 @@ class _RegistrationPageState extends State<RegistrationPage> {
         break;
 
       case 'calle':
+        if (value.length < 2 || value.length > 100) {
+          return 'La calle debe tener entre 2 y 100 caracteres.';
+        }
+        if (!RegExp(r'^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,#-]+$').hasMatch(value)) {
+          return 'La calle contiene caracteres no permitidos.';
+        }
+        break;
+
       case 'numeroExterior':
       case 'numeroInterior':
+        if (value.length > 20) {
+          return 'No puede exceder 20 caracteres.';
+        }
+        if (!RegExp(r'^[a-zA-Z0-9\s/-]+$').hasMatch(value)) {
+          return 'Solo acepta letras, números, guion o diagonal.';
+        }
+        break;
+
       case 'colonia':
+        if (value.length < 2 || value.length > 100) {
+          return 'La colonia debe tener entre 2 y 100 caracteres.';
+        }
+        if (!RegExp(r'^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,-]+$').hasMatch(value)) {
+          return 'La colonia contiene caracteres no permitidos.';
+        }
+        break;
+
       case 'municipio':
-      case 'estado':
-      case 'pais':
-      case 'nacionalidad':
-      case 'ocupacion':
-      case 'empresa':
-        if (value.length > _maxLengthFor(key)) {
-          return 'El campo supera los ${_maxLengthFor(key)} caracteres permitidos.';
+        if (value.length < 2 || value.length > 100) {
+          return 'El municipio debe tener entre 2 y 100 caracteres.';
+        }
+        if (!RegExp(r'^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s.-]+$').hasMatch(value)) {
+          return 'El municipio solo debe contener letras y espacios.';
         }
         break;
     }
@@ -198,12 +257,73 @@ class _RegistrationPageState extends State<RegistrationPage> {
   }
 
   int _maxLengthFor(String key) => switch (key) {
-    'calle' => 100,
+    'nombre' || 'segundoNombre' || 'apellidoPaterno' || 'apellidoMaterno' || 'nacionalidad' => 50,
+    'curp' => 18,
+    'rfc' => 13,
+    'correo' => 100,
+    'telefonoMovil' => 10,
+    'telefonoAlternativo' => 15,
+    'codigoPostal' => 5,
     'numeroExterior' || 'numeroInterior' => 20,
-    'colonia' || 'municipio' || 'estado' || 'ocupacion' || 'empresa' => 100,
-    'pais' || 'nacionalidad' => 50,
+    'ingresoMensual' => 11,
+    'password' || 'passwordConfirmacion' => 64,
+    'calle' || 'colonia' || 'municipio' || 'ocupacion' || 'empresa' => 100,
     _ => 100,
   };
+
+  List<TextInputFormatter> _inputFormattersFor(String key) {
+    final limit = LengthLimitingTextInputFormatter(_maxLengthFor(key));
+    return switch (key) {
+      'nombre' ||
+      'segundoNombre' ||
+      'apellidoPaterno' ||
+      'apellidoMaterno' ||
+      'nacionalidad' ||
+      'ocupacion' => [
+        FilteringTextInputFormatter.allow(RegExp(r'[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]')),
+        limit,
+      ],
+      'curp' => [
+        FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9]')),
+        UpperCaseTextFormatter(),
+        limit,
+      ],
+      'rfc' => [
+        FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9ñÑ]')),
+        UpperCaseTextFormatter(),
+        limit,
+      ],
+      'telefonoMovil' || 'telefonoAlternativo' || 'codigoPostal' => [
+        FilteringTextInputFormatter.digitsOnly,
+        limit,
+      ],
+      'ingresoMensual' => [
+        DecimalInputFormatter(),
+        limit,
+      ],
+      'correo' => [
+        FilteringTextInputFormatter.deny(RegExp(r'\s')),
+        limit,
+      ],
+      'municipio' => [
+        FilteringTextInputFormatter.allow(RegExp(r'[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s.-]')),
+        limit,
+      ],
+      'numeroExterior' || 'numeroInterior' => [
+        FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s/-]')),
+        limit,
+      ],
+      'calle' => [
+        FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,#-]')),
+        limit,
+      ],
+      'colonia' || 'empresa' => [
+        FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,-]')),
+        limit,
+      ],
+      _ => [limit],
+    };
+  }
 
   Future<void> _selectBirthDate() async {
     final today = DateTime.now();
@@ -212,7 +332,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
       context: context,
       initialDate:
           _birthDate ?? DateTime(today.year - 25, today.month, today.day),
-      firstDate: DateTime(1920),
+      firstDate: DateTime(today.year - 120, today.month, today.day),
       lastDate: latestAllowedDate,
       helpText: 'Selecciona tu fecha de nacimiento (Mayor de 18 años)',
       builder: (context, child) {
@@ -309,8 +429,12 @@ class _RegistrationPageState extends State<RegistrationPage> {
       setState(() => _error = 'Selecciona tu fecha de nacimiento (debes tener 18 años o más).');
       return;
     }
-    if (_sex == null || _maritalStatus == null) {
-      setState(() => _error = 'Selecciona sexo y estado civil.');
+    if (_sex == null || _maritalStatus == null || _state == null) {
+      setState(() => _error = 'Selecciona sexo, estado civil y entidad federativa.');
+      return;
+    }
+    if (_hasDualNationality && _secondNationality == null) {
+      setState(() => _error = 'Selecciona tu segunda nacionalidad del catálogo.');
       return;
     }
     if (!_acceptedPrivacy) {
@@ -334,7 +458,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
         'curp': _value('curp').toUpperCase(),
         'rfc': _value('rfc').toUpperCase(),
         'sexo': _sex,
-        'nacionalidad': _value('nacionalidad'),
+        'nacionalidad': _computedNationality,
         'estadoCivil': _maritalStatus,
         'correo': _value('correo').toLowerCase(),
         'telefonoMovil': _value('telefonoMovil'),
@@ -349,9 +473,9 @@ class _RegistrationPageState extends State<RegistrationPage> {
           'numeroInterior': _nullableValue('numeroInterior'),
           'colonia': _value('colonia'),
           'municipio': _value('municipio'),
-          'estado': _value('estado'),
+          'estado': _state,
           'codigoPostal': _value('codigoPostal'),
-          'pais': _value('pais'),
+          'pais': _country,
         },
       });
       if (mounted) {
@@ -377,6 +501,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
     bool multiline = false,
     String? hint,
   }) {
+    final isPasswordField = key == 'password' || key == 'passwordConfirmacion';
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: TextFormField(
@@ -386,6 +511,9 @@ class _RegistrationPageState extends State<RegistrationPage> {
             keyboardType ??
             (multiline ? TextInputType.streetAddress : TextInputType.text),
         maxLines: multiline ? 2 : 1,
+        maxLength: _maxLengthFor(key),
+        inputFormatters: _inputFormattersFor(key),
+        onChanged: isPasswordField ? (_) => setState(() {}) : null,
         obscureText:
             obscure &&
             (key == 'password'
@@ -393,23 +521,8 @@ class _RegistrationPageState extends State<RegistrationPage> {
                 : !_showPasswordConfirmation),
         decoration: InputDecoration(
           labelText: label,
-          labelStyle: const TextStyle(color: Color(0xFF68788A)),
           hintText: hint,
-          hintStyle: const TextStyle(color: Color(0xFF9AA8B7)),
-          filled: true,
-          fillColor: Colors.white,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFFDCE3EA)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFFDCE3EA)),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: accentBlue, width: 2),
-          ),
+          counterText: '',
           suffixIcon: obscure
               ? IconButton(
                   onPressed: () => setState(() {
@@ -494,12 +607,6 @@ class _RegistrationPageState extends State<RegistrationPage> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 780),
             child: Card(
-              color: Colors.white,
-              elevation: 2,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(22),
-                side: const BorderSide(color: Color(0xFFE5EAF0)),
-              ),
               child: Padding(
                 padding: const EdgeInsets.all(28),
                 child: Form(
@@ -546,25 +653,52 @@ class _RegistrationPageState extends State<RegistrationPage> {
                         _field('segundoNombre', 'Segundo nombre (opcional)'),
                         _field('apellidoPaterno', 'Apellido paterno *', hint: 'Solo letras y espacios'),
                         _field('apellidoMaterno', 'Apellido materno *', hint: 'Solo letras y espacios'),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: primaryNavy,
-                            side: const BorderSide(color: Color(0xFFDCE3EA)),
-                            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                          onPressed: _loading ? null : _selectBirthDate,
-                          icon: const Icon(Icons.calendar_month, color: accentBlue),
-                          label: Text(
-                            _birthDate == null
-                                ? 'Seleccionar fecha de nacimiento (Mayor de 18 años) *'
-                                : 'Fecha de nacimiento: ${_birthDate!.toIso8601String().substring(0, 10)}',
-                            style: const TextStyle(fontWeight: FontWeight.w600),
+                        FormField<DateTime>(
+                          validator: (_) => _birthDate == null
+                              ? 'Selecciona tu fecha de nacimiento (mayor de 18 años).'
+                              : null,
+                          builder: (fieldState) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: primaryNavy,
+                                  side: BorderSide(
+                                    color: fieldState.hasError ? kErrorFg : kBorderSubtle,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                ),
+                                onPressed: _loading
+                                    ? null
+                                    : () async {
+                                        await _selectBirthDate();
+                                        fieldState.didChange(_birthDate);
+                                      },
+                                icon: const Icon(Icons.calendar_month, color: accentBlue),
+                                label: Text(
+                                  _birthDate == null
+                                      ? 'Seleccionar fecha de nacimiento (Mayor de 18 años) *'
+                                      : 'Fecha de nacimiento: ${_birthDate!.toIso8601String().substring(0, 10)}',
+                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              if (fieldState.hasError) ...[
+                                const SizedBox(height: 6),
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 12),
+                                  child: Text(
+                                    fieldState.errorText!,
+                                    style: const TextStyle(color: kErrorFg, fontSize: 12),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                         const SizedBox(height: 14),
-                        _field('curp', 'CURP', hint: '18 caracteres alfanuméricos'),
-                        _field('rfc', 'RFC *', hint: '12 o 13 caracteres alfanuméricos'),
+                        _field('curp', 'CURP', hint: '18 caracteres alfanuméricos sin símbolos'),
+                        _field('rfc', 'RFC *', hint: '12 o 13 caracteres alfanuméricos sin símbolos'),
                         DropdownButtonFormField<String>(
                           initialValue: _sex,
                           decoration: InputDecoration(
@@ -601,7 +735,75 @@ class _RegistrationPageState extends State<RegistrationPage> {
                           validator: (value) => value == null ? 'Selecciona una opción.' : null,
                         ),
                         const SizedBox(height: 14),
-                        _field('nacionalidad', 'Nacionalidad *'),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          decoration: BoxDecoration(
+                            color: kSurfaceSoft,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: kBorderSubtle),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.flag_outlined, color: primaryNavy, size: 20),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Nacionalidad (asignada según país seleccionado)',
+                                      style: TextStyle(color: kTextMuted, fontSize: 11),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      _computedNationality,
+                                      style: const TextStyle(
+                                        color: primaryNavy,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          value: _hasDualNationality,
+                          activeColor: primaryNavy,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: const Text(
+                            '¿Tiene doble nacionalidad?',
+                            style: TextStyle(color: textDark, fontSize: 14, fontWeight: FontWeight.w600),
+                          ),
+                          onChanged: _loading
+                              ? null
+                              : (val) => setState(() {
+                                    _hasDualNationality = val ?? false;
+                                    if (!_hasDualNationality) {
+                                      _secondNationality = null;
+                                    }
+                                  }),
+                        ),
+                        if (_hasDualNationality) ...[
+                          const SizedBox(height: 6),
+                          DropdownButtonFormField<String>(
+                            key: ValueKey('second-nat-$_country'),
+                            initialValue: _secondNationality,
+                            decoration: const InputDecoration(labelText: 'Segunda nacionalidad *'),
+                            items: kNacionalidadesCatalogo
+                                .where((n) => n != nacionalidadParaPais(_country))
+                                .map((n) => DropdownMenuItem(value: n, child: Text(n)))
+                                .toList(),
+                            onChanged: _loading ? null : (val) => setState(() => _secondNationality = val),
+                            validator: (val) => _hasDualNationality && val == null
+                                ? 'Selecciona tu segunda nacionalidad.'
+                                : null,
+                          ),
+                        ],
                       ]),
                       _section('2. Contacto Directo', [
                         _field('correo', 'Correo electrónico (Será tu usuario de acceso) *', keyboardType: TextInputType.emailAddress),
@@ -609,42 +811,56 @@ class _RegistrationPageState extends State<RegistrationPage> {
                         _field('telefonoAlternativo', 'Teléfono alternativo (opcional)', keyboardType: TextInputType.phone),
                       ]),
                       _section('3. Domicilio Particular', [
-                        _field('calle', 'Calle *'),
-                        _field('numeroExterior', 'Número exterior *'),
-                        _field('numeroInterior', 'Número interior (opcional)'),
-                        _field('colonia', 'Colonia *'),
-                        _field('municipio', 'Municipio o Alcaldía *'),
-                        _field('estado', 'Estado / Entidad Federativa *'),
+                        DropdownButtonFormField<String>(
+                          initialValue: _country,
+                          decoration: const InputDecoration(labelText: 'País *'),
+                          items: kPaisesCatalogo
+                              .map((p) => DropdownMenuItem(value: p, child: Text(p)))
+                              .toList(),
+                          onChanged: _loading
+                              ? null
+                              : (value) {
+                                  if (value == null) return;
+                                  setState(() {
+                                    _country = value;
+                                    _state = null;
+                                    if (_secondNationality == nacionalidadParaPais(value)) {
+                                      _secondNationality = null;
+                                    }
+                                  });
+                                },
+                          validator: (value) => value == null ? 'Selecciona un país.' : null,
+                        ),
+                        const SizedBox(height: 14),
+                        DropdownButtonFormField<String>(
+                          key: ValueKey('state-$_country'),
+                          initialValue: _state,
+                          decoration: const InputDecoration(labelText: 'Estado / Entidad Federativa *'),
+                          items: estadosParaPais(_country)
+                              .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                              .toList(),
+                          onChanged: _loading ? null : (value) => setState(() => _state = value),
+                          validator: (value) => value == null ? 'Selecciona una entidad federativa.' : null,
+                        ),
+                        const SizedBox(height: 14),
+                        _field('municipio', 'Municipio o Alcaldía *', hint: 'Solo letras y espacios (máx. 100)'),
+                        _field('calle', 'Calle *', hint: 'Máximo 100 caracteres'),
+                        _field('numeroExterior', 'Número exterior *', hint: 'Máximo 20 caracteres'),
+                        _field('numeroInterior', 'Número interior (opcional)', hint: 'Máximo 20 caracteres'),
+                        _field('colonia', 'Colonia *', hint: 'Máximo 100 caracteres'),
                         _field('codigoPostal', 'Código postal (5 dígitos) *', keyboardType: TextInputType.number),
-                        _field('pais', 'País *'),
                       ]),
                       _section('4. Actividad Laboral e Ingresos', [
-                        _field('ocupacion', 'Ocupación o Profesión *'),
-                        _field('empresa', 'Empresa o Lugar de Trabajo *'),
-                        _field('ingresoMensual', 'Ingreso mensual estimado (\$ MXN) *', keyboardType: const TextInputType.numberWithOptions(decimal: true)),
+                        _field('ocupacion', 'Ocupación o Profesión *', hint: 'Solo letras y espacios, sin números ni símbolos'),
+                        _field('empresa', 'Empresa o Lugar de Trabajo *', hint: 'Sin símbolos especiales (máx. 100)'),
+                        _field('ingresoMensual', 'Ingreso mensual estimado (\$ MXN) *', hint: 'Solo números (ej. 15000.00)', keyboardType: const TextInputType.numberWithOptions(decimal: true)),
                       ]),
                       _section('5. Credenciales de Seguridad', [
                         _field('password', 'Contraseña de acceso *', obscure: true),
                         _field('passwordConfirmacion', 'Confirmar contraseña *', obscure: true),
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF4F7F9),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFFE5EAF0)),
-                          ),
-                          child: Row(
-                            children: const [
-                              Icon(Icons.shield_outlined, size: 20, color: accentBlue),
-                              SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Requisito: Mínimo 8 caracteres, al menos una mayúscula, una minúscula, un número y un símbolo especial.',
-                                  style: TextStyle(color: Color(0xFF68788A), fontSize: 12),
-                                ),
-                              ),
-                            ],
-                          ),
+                        PasswordRequirementsList(
+                          password: _fields['password']!.text,
+                          confirmation: _fields['passwordConfirmacion']!.text,
                         ),
                       ]),
                       const SizedBox(height: 8),
