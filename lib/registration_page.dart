@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 
 import 'theme.dart';
 
@@ -22,10 +26,26 @@ class _RegistrationPageState extends State<RegistrationPage> {
   final Map<String, TextEditingController> _fields = {
     for (final name in _fieldNames) name: TextEditingController(),
   };
+  final Map<String, FocusNode> _fieldFocusNodes = {
+    for (final name in _fieldNames) name: FocusNode(),
+  };
+  final Set<String> _focusedFields = {};
+  final Set<String> _blurredFields = {};
+  final List<_CountryOption> _countryOptions = [
+    const _CountryOption('MX', 'México'),
+    const _CountryOption('US', 'Estados Unidos'),
+    const _CountryOption('CA', 'Canadá'),
+    const _CountryOption('ES', 'España'),
+    const _CountryOption('CO', 'Colombia'),
+    const _CountryOption('AR', 'Argentina'),
+    const _CountryOption('CL', 'Chile'),
+    const _CountryOption('PE', 'Perú'),
+  ];
   String? _sex;
   String? _maritalStatus;
   String _country = 'México';
-  String? _state;
+  String _countryCode = 'MX';
+  String? _birthState;
   bool _hasDualNationality = false;
   String? _secondNationality;
   DateTime? _birthDate;
@@ -34,6 +54,16 @@ class _RegistrationPageState extends State<RegistrationPage> {
   String? _error;
   bool _showPassword = false;
   bool _showPasswordConfirmation = false;
+  bool _countriesLoading = true;
+  String? _countriesError;
+  Timer? _postalLookupTimer;
+  bool _postalLookupLoading = false;
+  bool _postalFieldsLocked = false;
+  String? _postalLookupMessage;
+  int _currentStep = 0;
+
+  bool get _curpRequiresMexico =>
+      curpIndicaNacimientoMexico(_fields['curp']!.text);
 
   static const _fieldNames = [
     'nombre',
@@ -53,6 +83,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
     'numeroInterior',
     'colonia',
     'municipio',
+    'estado',
     'codigoPostal',
     'password',
     'passwordConfirmacion',
@@ -65,8 +96,14 @@ class _RegistrationPageState extends State<RegistrationPage> {
   static const Color bgSurface = kBgSurface;
 
   String get _computedNationality {
-    final primary = nacionalidadParaPais(_country);
-    if (_hasDualNationality && _secondNationality != null && _secondNationality!.isNotEmpty) {
+    final primary = nacionalidadDesdeCurp(
+      _fields['curp']!.text,
+      paisDomicilio: _country,
+    );
+    if (_hasDualNationality &&
+        _secondNationality != null &&
+        _secondNationality!.isNotEmpty &&
+        _secondNationality != primary) {
       return '$primary y $_secondNationality';
     }
     return primary;
@@ -75,12 +112,26 @@ class _RegistrationPageState extends State<RegistrationPage> {
   @override
   void initState() {
     super.initState();
+    for (final entry in _fieldFocusNodes.entries) {
+      entry.value.addListener(() {
+        if (entry.value.hasFocus) {
+          _focusedFields.add(entry.key);
+        } else if (_focusedFields.remove(entry.key) && mounted) {
+          setState(() => _blurredFields.add(entry.key));
+        }
+      });
+    }
+    _loadCountries();
   }
 
   @override
   void dispose() {
+    _postalLookupTimer?.cancel();
     for (final controller in _fields.values) {
       controller.dispose();
+    }
+    for (final focusNode in _fieldFocusNodes.values) {
+      focusNode.dispose();
     }
     super.dispose();
   }
@@ -113,6 +164,11 @@ class _RegistrationPageState extends State<RegistrationPage> {
 
       case 'curp':
         final upper = value.toUpperCase();
+        if (upper.isEmpty) {
+          return _sex == 'OTRO'
+              ? 'Captura la CURP oficial para este caso.'
+              : 'Completa los datos personales para calcular la CURP.';
+        }
         if (upper.length != 18) {
           return 'La CURP debe tener exactamente 18 caracteres.';
         }
@@ -131,20 +187,12 @@ class _RegistrationPageState extends State<RegistrationPage> {
         }
         break;
 
-      case 'nacionalidad':
-        if (value.length < 2 || value.length > 50) {
-          return 'Debe tener entre 2 y 50 caracteres.';
-        }
-        if (!RegExp(r'^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$').hasMatch(value)) {
-          return 'La nacionalidad solo permite letras y espacios.';
-        }
-        break;
-
       case 'correo':
         if (value.length > 100) {
           return 'El correo no puede exceder 100 caracteres.';
         }
-        if (!RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$').hasMatch(value)) {
+        if (!RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$')
+            .hasMatch(value)) {
           return 'Escribe un correo electrónico válido.';
         }
         break;
@@ -162,8 +210,12 @@ class _RegistrationPageState extends State<RegistrationPage> {
         break;
 
       case 'codigoPostal':
-        if (!RegExp(r'^\d{5}$').hasMatch(value)) {
-          return 'El código postal debe contener exactamente 5 dígitos.';
+        if (_countryCode == 'MX' && !RegExp(r'^\d{5}$').hasMatch(value)) {
+          return 'El código postal de México debe contener exactamente 5 dígitos.';
+        }
+        if (_countryCode != 'MX' &&
+            !RegExp(r'^[A-Za-z0-9][A-Za-z0-9 -]{1,11}$').hasMatch(value)) {
+          return 'Escribe un código postal válido (2 a 12 letras, números o guiones).';
         }
         break;
 
@@ -187,7 +239,10 @@ class _RegistrationPageState extends State<RegistrationPage> {
 
       case 'ingresoMensual':
         final amount = double.tryParse(value);
-        if (amount == null || !amount.isFinite || amount <= 0 || amount > 99999999.99) {
+        if (amount == null ||
+            !amount.isFinite ||
+            amount <= 0 ||
+            amount > 99999999.99) {
           return 'Escribe un ingreso numérico válido entre \$0.01 y \$99,999,999.99.';
         }
         break;
@@ -205,7 +260,8 @@ class _RegistrationPageState extends State<RegistrationPage> {
         if (!RegExp(r'(?=.*\d)').hasMatch(value)) {
           return 'Debe incluir al menos un número.';
         }
-        if (!RegExp(r'(?=.*[@$!%*?&!#%&\x27()*+,\-./:;<=>?@\[\]^_`{|}~])').hasMatch(value)) {
+        if (!RegExp(r'(?=.*[@$!%*?&!#%&\x27()*+,\-./:;<=>?@\[\]^_`{|}~])')
+            .hasMatch(value)) {
           return 'Debe incluir al menos un carácter especial (@, \$, !, %, *, #, etc.).';
         }
         break;
@@ -239,17 +295,18 @@ class _RegistrationPageState extends State<RegistrationPage> {
         if (value.length < 2 || value.length > 100) {
           return 'La colonia debe tener entre 2 y 100 caracteres.';
         }
-        if (!RegExp(r'^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,-]+$').hasMatch(value)) {
+        if (!_localityPattern.hasMatch(value)) {
           return 'La colonia contiene caracteres no permitidos.';
         }
         break;
 
       case 'municipio':
+      case 'estado':
         if (value.length < 2 || value.length > 100) {
-          return 'El municipio debe tener entre 2 y 100 caracteres.';
+          return 'Debe tener entre 2 y 100 caracteres.';
         }
-        if (!RegExp(r'^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s.-]+$').hasMatch(value)) {
-          return 'El municipio solo debe contener letras y espacios.';
+        if (!_localityPattern.hasMatch(value)) {
+          return 'Solo se permiten letras, espacios, puntos y guiones.';
         }
         break;
     }
@@ -257,17 +314,26 @@ class _RegistrationPageState extends State<RegistrationPage> {
   }
 
   int _maxLengthFor(String key) => switch (key) {
-    'nombre' || 'segundoNombre' || 'apellidoPaterno' || 'apellidoMaterno' || 'nacionalidad' => 50,
+    'nombre' ||
+    'segundoNombre' ||
+    'apellidoPaterno' ||
+    'apellidoMaterno' ||
+    'nacionalidad' => 50,
     'curp' => 18,
     'rfc' => 13,
     'correo' => 100,
     'telefonoMovil' => 10,
     'telefonoAlternativo' => 15,
-    'codigoPostal' => 5,
+    'codigoPostal' => 12,
     'numeroExterior' || 'numeroInterior' => 20,
     'ingresoMensual' => 11,
     'password' || 'passwordConfirmacion' => 64,
-    'calle' || 'colonia' || 'municipio' || 'ocupacion' || 'empresa' => 100,
+    'calle' ||
+    'colonia' ||
+    'municipio' ||
+    'estado' ||
+    'ocupacion' ||
+    'empresa' => 100,
     _ => 100,
   };
 
@@ -293,20 +359,22 @@ class _RegistrationPageState extends State<RegistrationPage> {
         UpperCaseTextFormatter(),
         limit,
       ],
-      'telefonoMovil' || 'telefonoAlternativo' || 'codigoPostal' => [
+      'telefonoMovil' ||
+      'telefonoAlternativo' => [FilteringTextInputFormatter.digitsOnly, limit],
+      'codigoPostal' when _countryCode == 'MX' => [
         FilteringTextInputFormatter.digitsOnly,
         limit,
       ],
-      'ingresoMensual' => [
-        DecimalInputFormatter(),
+      'codigoPostal' => [
+        FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9 -]')),
         limit,
       ],
-      'correo' => [
-        FilteringTextInputFormatter.deny(RegExp(r'\s')),
-        limit,
-      ],
-      'municipio' => [
-        FilteringTextInputFormatter.allow(RegExp(r'[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s.-]')),
+      'ingresoMensual' => [DecimalInputFormatter(), limit],
+      'correo' => [FilteringTextInputFormatter.deny(RegExp(r'\s')), limit],
+      'municipio' || 'estado' || 'colonia' => [
+        FilteringTextInputFormatter.allow(
+          RegExp(r"[\p{L}\p{M}0-9\s.,'’()\-]", unicode: true),
+        ),
         limit,
       ],
       'numeroExterior' || 'numeroInterior' => [
@@ -314,15 +382,304 @@ class _RegistrationPageState extends State<RegistrationPage> {
         limit,
       ],
       'calle' => [
-        FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,#-]')),
+        FilteringTextInputFormatter.allow(
+          RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,#-]'),
+        ),
         limit,
       ],
-      'colonia' || 'empresa' => [
-        FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,-]')),
+      'empresa' => [
+        FilteringTextInputFormatter.allow(
+          RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,-]'),
+        ),
         limit,
       ],
       _ => [limit],
     };
+  }
+
+  Future<void> _loadCountries() async {
+    if (mounted && !_countriesLoading) {
+      setState(() {
+        _countriesLoading = true;
+        _countriesError = null;
+      });
+    }
+    try {
+      final bundledPayload = jsonDecode(
+        await rootBundle.loadString('assets/data/countries_iso.json'),
+      );
+      final bundledCountries = _parseCountryOptions(bundledPayload);
+      if (bundledCountries.isEmpty ||
+          !bundledCountries.any((country) => country.code == 'MX')) {
+        throw const FormatException(
+          'El catálogo local no contiene países válidos.',
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _countryOptions
+          ..clear()
+          ..addAll(bundledCountries);
+        _countriesLoading = false;
+        _countriesError = null;
+      });
+
+      final response = await http
+          .get(
+            Uri.parse('https://countriesnow.space/api/v0.1/countries/iso'),
+            headers: const {'Accept': 'application/json'},
+          )
+          .timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) {
+        throw Exception(
+          'El catálogo de países respondió ${response.statusCode}.',
+        );
+      }
+      final payload = jsonDecode(response.body) as Map<String, dynamic>;
+      final data = payload['data'];
+      if (payload['error'] == true || data is! List || data.isEmpty) {
+        throw const FormatException(
+          'La respuesta del catálogo de países no es válida.',
+        );
+      }
+      final countries = _parseCountryOptions(data);
+      if (countries.isEmpty ||
+          !countries.any((country) => country.code == 'MX')) {
+        throw const FormatException('El catálogo no contiene países válidos.');
+      }
+      countries.sort((a, b) => a.name.compareTo(b.name));
+      if (!mounted) return;
+      setState(() {
+        _countryOptions
+          ..clear()
+          ..addAll(countries);
+        _countriesLoading = false;
+        _countriesError = null;
+      });
+    } on Exception catch (exception) {
+      if (!mounted) return;
+      setState(() {
+        _countriesLoading = false;
+        _countriesError =
+            'No fue posible actualizar el catálogo de países. Se conserva el catálogo local. ${exception.toString().replaceAll('Exception: ', '')}';
+      });
+    }
+  }
+
+  List<_CountryOption> _parseCountryOptions(Object? data) {
+    if (data is! List) return [];
+    const localizedNames = {
+      'MX': 'México',
+      'US': 'Estados Unidos',
+      'CA': 'Canadá',
+      'ES': 'España',
+      'CO': 'Colombia',
+      'AR': 'Argentina',
+      'CL': 'Chile',
+      'PE': 'Perú',
+      'GB': 'Reino Unido',
+      'DE': 'Alemania',
+      'JP': 'Japón',
+      'BR': 'Brasil',
+    };
+    final countries = <_CountryOption>[];
+    for (final entry in data) {
+      if (entry is! Map) continue;
+      final code = (entry['Iso2'] ?? entry['iso2'] ?? entry['code'])
+          ?.toString()
+          .toUpperCase();
+      final apiName = entry['name']?.toString().trim();
+      if (code == null ||
+          !RegExp(r'^[A-Z]{2}$').hasMatch(code) ||
+          apiName == null ||
+          apiName.isEmpty) {
+        continue;
+      }
+      countries.add(_CountryOption(code, localizedNames[code] ?? apiName));
+    }
+    countries.sort((a, b) => a.name.compareTo(b.name));
+    return countries;
+  }
+
+  void _schedulePostalLookup(String postalCode) {
+    _postalLookupTimer?.cancel();
+    if (_postalFieldsLocked) {
+      _fields['estado']!.clear();
+      _fields['municipio']!.clear();
+      _fields['colonia']!.clear();
+      _postalFieldsLocked = false;
+      _blurredFields.removeAll({'estado', 'municipio', 'colonia'});
+    }
+    _postalLookupMessage = null;
+    final normalized = postalCode.trim();
+    final validForLookup = _countryCode == 'MX'
+        ? RegExp(r'^\d{5}$').hasMatch(normalized)
+        : RegExp(r'^[A-Za-z0-9][A-Za-z0-9 -]{1,11}$').hasMatch(normalized);
+    if (!validForLookup) {
+      if (mounted) setState(() {});
+      return;
+    }
+    _postalLookupTimer = Timer(
+      const Duration(milliseconds: 450),
+      () => _lookupPostalCode(normalized, _countryCode),
+    );
+    setState(() => _postalLookupLoading = false);
+  }
+
+  Future<void> _lookupPostalCode(String postalCode, String countryCode) async {
+    setState(() {
+      _postalLookupLoading = true;
+      _postalLookupMessage = null;
+    });
+    try {
+      final response = await http
+          .get(
+            Uri.https(
+              'api.zippopotam.us',
+              '/${countryCode.toLowerCase()}/${Uri.encodeComponent(postalCode)}',
+            ),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (postalCode != _fields['codigoPostal']!.text.trim() ||
+          countryCode != _countryCode ||
+          !mounted) {
+        return;
+      }
+      if (response.statusCode == 404) {
+        setState(() {
+          _postalLookupMessage = 'No se encontró este código postal. Captura el domicilio manualmente.';
+        });
+        return;
+      }
+      if (response.statusCode != 200) {
+        throw Exception('La consulta postal respondió ${response.statusCode}.');
+      }
+      final payload = jsonDecode(response.body) as Map<String, dynamic>;
+      final places = payload['places'];
+      if (places is! List || places.isEmpty || places.first is! Map) {
+        throw const FormatException(
+          'La respuesta postal no contiene localidades.',
+        );
+      }
+      final postalPlaces = places.whereType<Map>().toList();
+      final place = postalPlaces.first;
+      final localities = postalPlaces
+          .map(
+            (place) =>
+                (place['place name'] ??
+                        place['locality'] ??
+                        place['city'] ??
+                        place['municipality'])
+                    ?.toString()
+                    .trim() ??
+                '',
+          )
+          .where((locality) => locality.isNotEmpty)
+          .toSet()
+          .toList();
+      final locality = localities.firstOrNull ?? '';
+      final state = place['state']?.toString().trim() ?? '';
+      if (locality.isEmpty || state.isEmpty) {
+        throw const FormatException(
+          'La respuesta postal no contiene estado y localidad.',
+        );
+      }
+      final reportedMunicipality =
+          (place['municipality'] ?? place['county'] ?? place['city'])
+              ?.toString()
+              .trim();
+      final municipality = resolverMunicipioCodigoPostal(
+        postalCode,
+        municipioReportado: reportedMunicipality,
+        localidad: locality,
+      );
+      final neighborhood = localities.join(', ');
+      _fields['estado']!.text = state;
+      _fields['municipio']!.text = municipality;
+      _fields['colonia']!.text = neighborhood;
+      setState(() {
+        _postalFieldsLocked = true;
+        _postalLookupMessage = 'Estado, municipio y colonia consultados y bloqueados para edición.';
+      });
+    } on Exception catch (exception) {
+      if (!mounted ||
+          postalCode != _fields['codigoPostal']!.text.trim() ||
+          countryCode != _countryCode) {
+        return;
+      }
+      setState(() {
+        _postalLookupMessage =
+            'No se pudo consultar el código postal. Captura el domicilio manualmente. ${exception.toString().replaceAll('Exception: ', '')}';
+      });
+    } finally {
+      if (mounted &&
+          postalCode == _fields['codigoPostal']!.text.trim() &&
+          countryCode == _countryCode) {
+        setState(() => _postalLookupLoading = false);
+      }
+    }
+  }
+
+  void _onCountryChanged(_CountryOption? country) {
+    if (country == null) return;
+    if (_curpRequiresMexico && country.code != 'MX') return;
+    setState(() {
+      _applyCountry(country);
+      if (_secondNationality ==
+          nacionalidadDesdeCurp(
+            _fields['curp']!.text,
+            paisDomicilio: country.name,
+          )) {
+        _secondNationality = null;
+      }
+    });
+    _postalLookupTimer?.cancel();
+  }
+
+  void _applyCountry(_CountryOption country) {
+    _countryCode = country.code;
+    _country = country.name;
+    _fields['estado']!.clear();
+    _fields['municipio']!.clear();
+    _fields['colonia']!.clear();
+    _fields['codigoPostal']!.clear();
+    _postalFieldsLocked = false;
+    _blurredFields.removeAll({
+      'estado',
+      'municipio',
+      'colonia',
+      'codigoPostal',
+    });
+    _postalLookupMessage = null;
+    _postalLookupLoading = false;
+    _postalLookupTimer?.cancel();
+  }
+
+  void _refreshCurp() {
+    final curp = calcularCurp(
+      nombres: _fields['nombre']!.text,
+      segundoNombre: _fields['segundoNombre']!.text,
+      apellidoPaterno: _fields['apellidoPaterno']!.text,
+      apellidoMaterno: _fields['apellidoMaterno']!.text,
+      fechaNacimiento: _birthDate,
+      sexo: _sex,
+      entidadNacimiento: _birthState,
+    );
+    _fields['curp']!.text = curp ?? '';
+    if (_curpRequiresMexico && _countryCode != 'MX') {
+      final mexico = _countryOptions.firstWhere(
+        (country) => country.code == 'MX',
+        orElse: () => const _CountryOption('MX', 'México'),
+      );
+      _applyCountry(mexico);
+    }
+    if (_hasDualNationality &&
+        _secondNationality == 'Mexicana' &&
+        curp != null &&
+        curp.substring(11, 13) != 'NE') {
+      _secondNationality = null;
+    }
+    setState(() {});
   }
 
   Future<void> _selectBirthDate() async {
@@ -353,6 +710,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
         _birthDate = date;
         _error = null;
       });
+      _refreshCurp();
     }
   }
 
@@ -385,7 +743,10 @@ class _RegistrationPageState extends State<RegistrationPage> {
               children: const [
                 Text(
                   'CONTRATO DE ADHESIÓN DE CUENTA DIGITAL Y COMERCIO ELECTRÓNICO',
-                  style: TextStyle(fontWeight: FontWeight.bold, color: primaryNavy),
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: primaryNavy,
+                  ),
                 ),
                 SizedBox(height: 8),
                 Text(
@@ -426,15 +787,25 @@ class _RegistrationPageState extends State<RegistrationPage> {
     FocusScope.of(context).unfocus();
     if (!_formKey.currentState!.validate()) return;
     if (_birthDate == null) {
-      setState(() => _error = 'Selecciona tu fecha de nacimiento (debes tener 18 años o más).');
+      setState(
+        () => _error =
+            'Selecciona tu fecha de nacimiento (debes tener 18 años o más).',
+      );
       return;
     }
-    if (_sex == null || _maritalStatus == null || _state == null) {
-      setState(() => _error = 'Selecciona sexo, estado civil y entidad federativa.');
+    if (_sex == null ||
+        _maritalStatus == null ||
+        _fields['estado']!.text.trim().isEmpty) {
+      setState(
+        () => _error =
+            'Selecciona sexo, estado civil y completa el estado del domicilio.',
+      );
       return;
     }
     if (_hasDualNationality && _secondNationality == null) {
-      setState(() => _error = 'Selecciona tu segunda nacionalidad del catálogo.');
+      setState(
+        () => _error = 'Selecciona tu segunda nacionalidad del catálogo.',
+      );
       return;
     }
     if (!_acceptedPrivacy) {
@@ -473,7 +844,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
           'numeroInterior': _nullableValue('numeroInterior'),
           'colonia': _value('colonia'),
           'municipio': _value('municipio'),
-          'estado': _state,
+          'estado': _value('estado'),
           'codigoPostal': _value('codigoPostal'),
           'pais': _country,
         },
@@ -482,7 +853,9 @@ class _RegistrationPageState extends State<RegistrationPage> {
         Navigator.of(context).pop(response['correo'] ?? _value('correo'));
       }
     } catch (exception) {
-      setState(() => _error = exception.toString().replaceAll('Exception: ', ''));
+      setState(
+        () => _error = exception.toString().replaceAll('Exception: ', ''),
+      );
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -502,10 +875,18 @@ class _RegistrationPageState extends State<RegistrationPage> {
     String? hint,
   }) {
     final isPasswordField = key == 'password' || key == 'passwordConfirmacion';
+    final isPostalField = const {
+      'estado',
+      'municipio',
+      'colonia',
+    }.contains(key);
+    final isPostalFieldLocked = isPostalField && _postalFieldsLocked;
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: TextFormField(
         controller: _fields[key],
+        focusNode: _fieldFocusNodes[key],
+        readOnly: isPostalFieldLocked,
         style: const TextStyle(color: textDark, fontWeight: FontWeight.w500),
         keyboardType:
             keyboardType ??
@@ -513,17 +894,50 @@ class _RegistrationPageState extends State<RegistrationPage> {
         maxLines: multiline ? 2 : 1,
         maxLength: _maxLengthFor(key),
         inputFormatters: _inputFormattersFor(key),
-        onChanged: isPasswordField ? (_) => setState(() {}) : null,
+        onChanged: (value) {
+          if (key == 'codigoPostal') {
+            _schedulePostalLookup(value);
+          } else if (const {
+            'nombre',
+            'segundoNombre',
+            'apellidoPaterno',
+            'apellidoMaterno',
+          }.contains(key)) {
+            _refreshCurp();
+          } else if (key == 'curp') {
+            if (_curpRequiresMexico && _countryCode != 'MX') {
+              final mexico = _countryOptions.firstWhere(
+                (country) => country.code == 'MX',
+                orElse: () => const _CountryOption('MX', 'México'),
+              );
+              _applyCountry(mexico);
+            }
+            if (_secondNationality ==
+                nacionalidadDesdeCurp(value, paisDomicilio: _country)) {
+              _secondNationality = null;
+            }
+            setState(() {});
+          } else if (isPasswordField) {
+            setState(() {});
+          }
+        },
         obscureText:
             obscure &&
-            (key == 'password'
-                ? !_showPassword
-                : !_showPasswordConfirmation),
+            (key == 'password' ? !_showPassword : !_showPasswordConfirmation),
         decoration: InputDecoration(
           labelText: label,
           hintText: hint,
+          helperText: key == 'curp'
+              ? _sex == 'OTRO'
+                    ? 'La CURP oficial usa H/M; captura tu CURP oficial para este caso.'
+                    : 'Verifica o corrige la homoclave y el dígito con tu CURP oficial.'
+              : isPostalFieldLocked
+              ? 'Dato obtenido de la consulta postal.'
+              : null,
           counterText: '',
-          suffixIcon: obscure
+          suffixIcon: isPostalFieldLocked
+              ? const Icon(Icons.lock_outline, color: kTextMuted)
+              : obscure
               ? IconButton(
                   onPressed: () => setState(() {
                     if (key == 'password') {
@@ -544,11 +958,14 @@ class _RegistrationPageState extends State<RegistrationPage> {
               : null,
         ),
         validator: (value) => _validateField(value, key),
+        autovalidateMode: _blurredFields.contains(key)
+            ? AutovalidateMode.always
+            : AutovalidateMode.disabled,
         textCapitalization: key == 'curp' || key == 'rfc'
             ? TextCapitalization.characters
             : (key == 'correo' || key.contains('password')
-                ? TextCapitalization.none
-                : TextCapitalization.words),
+                  ? TextCapitalization.none
+                  : TextCapitalization.words),
       ),
     );
   }
@@ -587,6 +1004,19 @@ class _RegistrationPageState extends State<RegistrationPage> {
     ),
   );
 
+  void _continue() {
+    FocusScope.of(context).unfocus();
+    if (!_formKey.currentState!.validate()) return;
+    if (_currentStep < 4) {
+      setState(() {
+        _currentStep++;
+        _error = null;
+      });
+    } else {
+      _submit();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -604,12 +1034,16 @@ class _RegistrationPageState extends State<RegistrationPage> {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 460 ? 14 : 24),
+            padding: EdgeInsets.all(
+              MediaQuery.sizeOf(context).width < 460 ? 14 : 24,
+            ),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 780),
               child: Card(
                 child: Padding(
-                  padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 460 ? 18 : 28),
+                  padding: EdgeInsets.all(
+                    MediaQuery.sizeOf(context).width < 460 ? 18 : 28,
+                  ),
                   child: Form(
                     key: _formKey,
                     child: Column(
@@ -620,313 +1054,722 @@ class _RegistrationPageState extends State<RegistrationPage> {
                             const PuntoListoLogo(size: 50, borderRadius: 12),
                             const SizedBox(width: 14),
                             Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: const [
-                                Text(
-                                  'Abre tu cuenta',
-                                  style: TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.bold,
-                                    color: primaryNavy,
-                                  ),
-                                ),
-                                SizedBox(height: 4),
-                                Text(
-                                  'Tus credenciales y cuenta bancaria se activarán automáticamente para Web y Móvil.',
-                                  style: TextStyle(color: Color(0xFF68788A), fontSize: 13),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 24),
-                      _section('1. Identidad Personal', [
-                        _field('nombre', 'Nombre(s) *', hint: 'Ej. Juan Carlos (solo letras, 2-50 caracteres)'),
-                        _field('segundoNombre', 'Segundo nombre (opcional)', hint: 'Ej. Alejandro (solo letras, máx. 50)'),
-                        _field('apellidoPaterno', 'Apellido paterno *', hint: 'Ej. Pérez (solo letras, 2-50 caracteres)'),
-                        _field('apellidoMaterno', 'Apellido materno *', hint: 'Ej. López (solo letras, 2-50 caracteres)'),
-                        FormField<DateTime>(
-                          validator: (_) => _birthDate == null
-                              ? 'Selecciona tu fecha de nacimiento (mayor de 18 años).'
-                              : null,
-                          builder: (fieldState) => Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              OutlinedButton.icon(
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: primaryNavy,
-                                  side: BorderSide(
-                                    color: fieldState.hasError ? kErrorFg : kBorderSubtle,
-                                  ),
-                                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                                ),
-                                onPressed: _loading
-                                    ? null
-                                    : () async {
-                                        await _selectBirthDate();
-                                        fieldState.didChange(_birthDate);
-                                      },
-                                icon: const Icon(Icons.calendar_month, color: accentBlue),
-                                label: Text(
-                                  _birthDate == null
-                                      ? 'Seleccionar fecha de nacimiento (Mayor de 18 años) *'
-                                      : 'Fecha de nacimiento: ${_birthDate!.toIso8601String().substring(0, 10)}',
-                                  style: const TextStyle(fontWeight: FontWeight.w600),
-                                ),
-                              ),
-                              if (fieldState.hasError) ...[
-                                const SizedBox(height: 6),
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 12),
-                                  child: Text(
-                                    fieldState.errorText!,
-                                    style: const TextStyle(color: kErrorFg, fontSize: 12),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        _field('curp', 'CURP', hint: 'Ej. PELJ950520HGTXR09 (18 alfanuméricos, sin símbolos)'),
-                        _field('rfc', 'RFC *', hint: 'Ej. PELJ950520XXX (12-13 alfanuméricos, sin símbolos)'),
-                        DropdownButtonFormField<String>(
-                          initialValue: _sex,
-                          decoration: InputDecoration(
-                            labelText: 'Sexo *',
-                            filled: true,
-                            fillColor: Colors.white,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                          items: const [
-                            DropdownMenuItem(value: 'FEMENINO', child: Text('Femenino')),
-                            DropdownMenuItem(value: 'MASCULINO', child: Text('Masculino')),
-                            DropdownMenuItem(value: 'OTRO', child: Text('Otro')),
-                          ],
-                          onChanged: _loading ? null : (value) => setState(() => _sex = value),
-                          validator: (value) => value == null ? 'Selecciona una opción.' : null,
-                        ),
-                        const SizedBox(height: 14),
-                        DropdownButtonFormField<String>(
-                          initialValue: _maritalStatus,
-                          decoration: InputDecoration(
-                            labelText: 'Estado civil *',
-                            filled: true,
-                            fillColor: Colors.white,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                          items: const [
-                            DropdownMenuItem(value: 'SOLTERO', child: Text('Soltero/a')),
-                            DropdownMenuItem(value: 'CASADO', child: Text('Casado/a')),
-                            DropdownMenuItem(value: 'DIVORCIADO', child: Text('Divorciado/a')),
-                            DropdownMenuItem(value: 'VIUDO', child: Text('Viudo/a')),
-                            DropdownMenuItem(value: 'UNION_LIBRE', child: Text('Unión libre')),
-                          ],
-                          onChanged: _loading ? null : (value) => setState(() => _maritalStatus = value),
-                          validator: (value) => value == null ? 'Selecciona una opción.' : null,
-                        ),
-                      ]),
-                      _section('2. Contacto Directo', [
-                        _field('correo', 'Correo electrónico (Será tu usuario de acceso) *', hint: 'Ej. usuario@correo.com (máx. 100, sin espacios)', keyboardType: TextInputType.emailAddress),
-                        _field('telefonoMovil', 'Teléfono móvil (10 dígitos para notificaciones) *', hint: 'Ej. 5512345678 (solo 10 dígitos numéricos)', keyboardType: TextInputType.phone),
-                        _field('telefonoAlternativo', 'Teléfono alternativo (opcional)', hint: 'Ej. 4731234567 (solo números, 7-15 dígitos)', keyboardType: TextInputType.phone),
-                      ]),
-                      _section('3. Domicilio Particular y Nacionalidad', [
-                        DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue: _country,
-                          decoration: const InputDecoration(labelText: 'País *'),
-                          items: kPaisesCatalogo
-                              .map((p) => DropdownMenuItem(value: p, child: Text(p)))
-                              .toList(),
-                          onChanged: _loading
-                              ? null
-                              : (value) {
-                                  if (value == null) return;
-                                  setState(() {
-                                    _country = value;
-                                    _state = null;
-                                    if (_secondNationality == nacionalidadParaPais(value)) {
-                                      _secondNationality = null;
-                                    }
-                                  });
-                                },
-                          validator: (value) => value == null ? 'Selecciona un país.' : null,
-                        ),
-                        const SizedBox(height: 14),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          decoration: BoxDecoration(
-                            color: kSurfaceSoft,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: kBorderSubtle),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.flag_outlined, color: primaryNavy, size: 20),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      'Nacionalidad (asignada según país seleccionado)',
-                                      style: TextStyle(color: kTextMuted, fontSize: 11),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: const [
+                                  Text(
+                                    'Abre tu cuenta',
+                                    style: TextStyle(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.bold,
+                                      color: primaryNavy,
                                     ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      _computedNationality,
+                                  ),
+                                  SizedBox(height: 4),
+                                  Text(
+                                    'Tus credenciales y cuenta bancaria se activarán automáticamente para Web y Móvil.',
+                                    style: TextStyle(
+                                      color: Color(0xFF68788A),
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 24),
+                        LinearProgressIndicator(
+                          value: (_currentStep + 1) / 5,
+                          minHeight: 6,
+                          borderRadius: BorderRadius.circular(4),
+                          color: accentBlue,
+                          backgroundColor: kBorderSubtle,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Paso ${_currentStep + 1} de 5 · ${const ['Identidad personal', 'Contacto', 'Domicilio', 'Actividad laboral', 'Seguridad'][_currentStep]}',
+                          style: const TextStyle(
+                            color: kTextMuted,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        if (_currentStep == 0)
+                          _section('1. Identidad Personal', [
+                            _field(
+                              'nombre',
+                              'Nombre(s) *',
+                              hint: 'Ej. Juan Carlos (solo letras, 2-50 caracteres)',
+                            ),
+                            _field(
+                              'segundoNombre',
+                              'Segundo nombre (opcional)',
+                              hint: 'Ej. Alejandro (solo letras, máx. 50)',
+                            ),
+                            _field(
+                              'apellidoPaterno',
+                              'Apellido paterno *',
+                              hint: 'Ej. Pérez (solo letras, 2-50 caracteres)',
+                            ),
+                            _field(
+                              'apellidoMaterno',
+                              'Apellido materno *',
+                              hint: 'Ej. López (solo letras, 2-50 caracteres)',
+                            ),
+                            FormField<DateTime>(
+                              autovalidateMode:
+                                  AutovalidateMode.onUserInteraction,
+                              validator: (_) => _birthDate == null
+                                  ? 'Selecciona tu fecha de nacimiento (mayor de 18 años).'
+                                  : null,
+                              builder: (fieldState) => Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: primaryNavy,
+                                      side: BorderSide(
+                                        color: fieldState.hasError
+                                            ? kErrorFg
+                                            : kBorderSubtle,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 14,
+                                        horizontal: 16,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                    ),
+                                    onPressed: _loading
+                                        ? null
+                                        : () async {
+                                            await _selectBirthDate();
+                                            fieldState.didChange(_birthDate);
+                                          },
+                                    icon: const Icon(
+                                      Icons.calendar_month,
+                                      color: accentBlue,
+                                    ),
+                                    label: Text(
+                                      _birthDate == null
+                                          ? 'Seleccionar fecha de nacimiento (Mayor de 18 años) *'
+                                          : 'Fecha de nacimiento: ${_birthDate!.toIso8601String().substring(0, 10)}',
                                       style: const TextStyle(
-                                        color: primaryNavy,
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  if (fieldState.hasError) ...[
+                                    const SizedBox(height: 6),
+                                    Padding(
+                                      padding: const EdgeInsets.only(left: 12),
+                                      child: Text(
+                                        fieldState.errorText!,
+                                        style: const TextStyle(
+                                          color: kErrorFg,
+                                          fontSize: 12,
+                                        ),
                                       ),
                                     ),
                                   ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            DropdownButtonFormField<String>(
+                              initialValue: _sex,
+                              decoration: InputDecoration(
+                                labelText: 'Sexo *',
+                                filled: true,
+                                fillColor: Colors.white,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: 'FEMENINO',
+                                  child: Text('Femenino'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'MASCULINO',
+                                  child: Text('Masculino'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'OTRO',
+                                  child: Text('Otro'),
+                                ),
+                              ],
+                              onChanged: _loading
+                                  ? null
+                                  : (value) {
+                                      setState(() => _sex = value);
+                                      _refreshCurp();
+                                    },
+                              autovalidateMode:
+                                  AutovalidateMode.onUserInteraction,
+                              validator: (value) => value == null
+                                  ? 'Selecciona una opción.'
+                                  : null,
+                            ),
+                            const SizedBox(height: 14),
+                            DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              initialValue: _birthState,
+                              decoration: const InputDecoration(
+                                labelText: 'Entidad de nacimiento (para calcular CURP) *',
+                              ),
+                              items: [
+                                ...estadosParaPais('México').map(
+                                  (state) => DropdownMenuItem(
+                                    value: state,
+                                    child: Text(state),
+                                  ),
+                                ),
+                                const DropdownMenuItem(
+                                  value: 'Nacido en el extranjero',
+                                  child: Text('Nacido en el extranjero'),
+                                ),
+                              ],
+                              onChanged: _loading
+                                  ? null
+                                  : (value) {
+                                      setState(() => _birthState = value);
+                                      _refreshCurp();
+                                    },
+                              autovalidateMode:
+                                  AutovalidateMode.onUserInteraction,
+                              validator: (value) => value == null
+                                  ? 'Selecciona tu entidad de nacimiento.'
+                                  : null,
+                            ),
+                            const SizedBox(height: 14),
+                            _field(
+                              'curp',
+                              'CURP sugerida automáticamente *',
+                              hint: 'Se genera con tus datos; puedes corregirla si difiere de la oficial',
+                            ),
+                            _field(
+                              'rfc',
+                              'RFC *',
+                              hint: 'Ej. PELJ950520XXX (12-13 alfanuméricos, sin símbolos)',
+                            ),
+                            const SizedBox(height: 14),
+                            DropdownButtonFormField<String>(
+                              initialValue: _maritalStatus,
+                              decoration: InputDecoration(
+                                labelText: 'Estado civil *',
+                                filled: true,
+                                fillColor: Colors.white,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: 'SOLTERO',
+                                  child: Text('Soltero/a'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'CASADO',
+                                  child: Text('Casado/a'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'DIVORCIADO',
+                                  child: Text('Divorciado/a'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'VIUDO',
+                                  child: Text('Viudo/a'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'UNION_LIBRE',
+                                  child: Text('Unión libre'),
+                                ),
+                              ],
+                              onChanged: _loading
+                                  ? null
+                                  : (value) =>
+                                        setState(() => _maritalStatus = value),
+                              autovalidateMode:
+                                  AutovalidateMode.onUserInteraction,
+                              validator: (value) => value == null
+                                  ? 'Selecciona una opción.'
+                                  : null,
+                            ),
+                          ]),
+                        if (_currentStep == 1)
+                          _section('2. Contacto Directo', [
+                            _field(
+                              'correo',
+                              'Correo electrónico (Será tu usuario de acceso) *',
+                              hint: 'Ej. usuario@correo.com (máx. 100, sin espacios)',
+                              keyboardType: TextInputType.emailAddress,
+                            ),
+                            _field(
+                              'telefonoMovil',
+                              'Teléfono móvil (10 dígitos para notificaciones) *',
+                              hint:
+                                  'Ej. 5512345678 (solo 10 dígitos numéricos)',
+                              keyboardType: TextInputType.phone,
+                            ),
+                            _field(
+                              'telefonoAlternativo',
+                              'Teléfono alternativo (opcional)',
+                              hint:
+                                  'Ej. 4731234567 (solo números, 7-15 dígitos)',
+                              keyboardType: TextInputType.phone,
+                            ),
+                          ]),
+                        if (_currentStep == 2)
+                          _section('3. Domicilio Particular y Nacionalidad', [
+                            DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              key: ValueKey('country-$_countryCode'),
+                              initialValue: _countryCode,
+                              decoration: InputDecoration(
+                                labelText: 'País *',
+                                helperText: _curpRequiresMexico
+                                    ? 'México se fija según la entidad de nacimiento de la CURP.'
+                                    : _countriesLoading
+                                    ? 'Cargando catálogo de países...'
+                                    : '${_countryOptions.length} países disponibles',
+                              ),
+                              items: _countryOptions
+                                  .map(
+                                    (country) => DropdownMenuItem(
+                                      value: country.code,
+                                      child: Text(country.name),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: _loading || _curpRequiresMexico
+                                  ? null
+                                  : (value) => _onCountryChanged(
+                                      value == null
+                                          ? null
+                                          : _countryOptions.firstWhere(
+                                              (country) =>
+                                                  country.code == value,
+                                            ),
+                                    ),
+                              autovalidateMode:
+                                  AutovalidateMode.onUserInteraction,
+                              validator: (value) =>
+                                  value == null ? 'Selecciona un país.' : null,
+                            ),
+                            if (_countriesError != null) ...[
+                              const SizedBox(height: 6),
+                              _RegistrationError(message: _countriesError!),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton(
+                                  onPressed: _countriesLoading
+                                      ? null
+                                      : _loadCountries,
+                                  child: const Text('Volver a intentar'),
                                 ),
                               ),
                             ],
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          value: _hasDualNationality,
-                          activeColor: primaryNavy,
-                          controlAffinity: ListTileControlAffinity.leading,
-                          title: const Text(
-                            '¿Tiene doble nacionalidad?',
-                            style: TextStyle(color: textDark, fontSize: 14, fontWeight: FontWeight.w600),
-                          ),
-                          onChanged: _loading
-                              ? null
-                              : (val) => setState(() {
-                                    _hasDualNationality = val ?? false;
-                                    if (!_hasDualNationality) {
-                                      _secondNationality = null;
-                                    }
-                                  }),
-                        ),
-                        if (_hasDualNationality) ...[
-                          const SizedBox(height: 6),
-                          DropdownButtonFormField<String>(
-                            isExpanded: true,
-                            key: ValueKey('second-nat-$_country'),
-                            initialValue: _secondNationality,
-                            decoration: const InputDecoration(labelText: 'Segunda nacionalidad *'),
-                            items: kNacionalidadesCatalogo
-                                .where((n) => n != nacionalidadParaPais(_country))
-                                .map((n) => DropdownMenuItem(value: n, child: Text(n)))
-                                .toList(),
-                            onChanged: _loading ? null : (val) => setState(() => _secondNationality = val),
-                            validator: (val) => _hasDualNationality && val == null
-                                ? 'Selecciona tu segunda nacionalidad.'
-                                : null,
-                          ),
-                        ],
-                        const SizedBox(height: 14),
-                        DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          key: ValueKey('state-$_country'),
-                          initialValue: _state,
-                          decoration: const InputDecoration(labelText: 'Estado / Entidad Federativa *'),
-                          items: estadosParaPais(_country)
-                              .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                              .toList(),
-                          onChanged: _loading ? null : (value) => setState(() => _state = value),
-                          validator: (value) => value == null ? 'Selecciona una entidad federativa.' : null,
-                        ),
-                        const SizedBox(height: 14),
-                        _field('municipio', 'Municipio o Alcaldía *', hint: 'Ej. Guanajuato (solo letras, 2-100 caracteres)'),
-                        _field('calle', 'Calle *', hint: 'Ej. Av. Juárez (2-100 caracteres)'),
-                        _field('numeroExterior', 'Número exterior *', hint: 'Ej. 124-A (1-20 caracteres)'),
-                        _field('numeroInterior', 'Número interior (opcional)', hint: 'Ej. Depto 4B (máx. 20 caracteres)'),
-                        _field('colonia', 'Colonia *', hint: 'Ej. Centro (2-100 caracteres)'),
-                        _field('codigoPostal', 'Código postal (5 dígitos) *', hint: 'Ej. 36000 (5 dígitos numéricos)', keyboardType: TextInputType.number),
-                      ]),
-                      _section('4. Actividad Laboral e Ingresos', [
-                        _field('ocupacion', 'Ocupación o Profesión *', hint: 'Ej. Ingeniero en Sistemas (solo letras, 2-100)'),
-                        _field('empresa', 'Empresa o Lugar de Trabajo *', hint: 'Ej. Soluciones Digitales S.A. (2-100 caracteres)'),
-                        _field('ingresoMensual', 'Ingreso mensual estimado (\$ MXN) *', hint: 'Ej. 18500.00 (solo números, máx. 2 decimales)', keyboardType: const TextInputType.numberWithOptions(decimal: true)),
-                      ]),
-                      _section('5. Credenciales de Seguridad', [
-                        _field('password', 'Contraseña de acceso *', hint: '8-64 caracteres con mayúscula, minúscula, número y símbolo', obscure: true),
-                        _field('passwordConfirmacion', 'Confirmar contraseña *', hint: 'Repite exactamente la misma contraseña', obscure: true),
-                        PasswordRequirementsList(
-                          password: _fields['password']!.text,
-                          confirmation: _fields['passwordConfirmacion']!.text,
-                        ),
-                      ]),
-                      const SizedBox(height: 8),
-                      Material(
-                        color: const Color(0xFFF8FAFC),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: const BorderSide(color: Color(0xFFE2E8F0)),
-                        ),
-                        child: Column(
-                          children: [
+                            const SizedBox(height: 14),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: kSurfaceSoft,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: kBorderSubtle),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    _computedNationality == 'Mexicana'
+                                        ? Icons.lock_outline
+                                        : Icons.flag_outlined,
+                                    color: primaryNavy,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'Nacionalidad (determinada por CURP y datos de registro)',
+                                          style: TextStyle(
+                                            color: kTextMuted,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        const Text(
+                                          'Asignada automáticamente; no editable.',
+                                          style: TextStyle(
+                                            color: kTextMuted,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          _computedNationality,
+                                          style: const TextStyle(
+                                            color: primaryNavy,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 8),
                             CheckboxListTile(
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                              value: _acceptedPrivacy,
+                              contentPadding: EdgeInsets.zero,
+                              value: _hasDualNationality,
                               activeColor: primaryNavy,
+                              controlAffinity: ListTileControlAffinity.leading,
+                              title: const Text(
+                                '¿Tiene doble nacionalidad?',
+                                style: TextStyle(
+                                  color: textDark,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                               onChanged: _loading
                                   ? null
-                                  : (value) => setState(() => _acceptedPrivacy = value ?? false),
-                              title: const Text(
-                                'He leído y acepto los Términos, Condiciones de Apertura y el Aviso de Privacidad Institucional.',
-                                style: TextStyle(color: textDark, fontSize: 13, fontWeight: FontWeight.w600),
-                              ),
-                              controlAffinity: ListTileControlAffinity.leading,
+                                  : (val) => setState(() {
+                                      _hasDualNationality = val ?? false;
+                                      if (!_hasDualNationality) {
+                                        _secondNationality = null;
+                                      }
+                                    }),
                             ),
-                            Padding(
-                              padding: const EdgeInsets.only(left: 48, bottom: 10, right: 12),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: TextButton.icon(
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: accentBlue,
-                                    padding: EdgeInsets.zero,
-                                  ),
-                                  onPressed: _showTermsAndConditions,
-                                  icon: const Icon(Icons.description_outlined, size: 18),
-                                  label: const Text(
-                                    'Consultar términos y condiciones legales completos',
-                                    style: TextStyle(fontSize: 12, decoration: TextDecoration.underline),
+                            if (_hasDualNationality) ...[
+                              const SizedBox(height: 6),
+                              DropdownButtonFormField<String>(
+                                isExpanded: true,
+                                key: ValueKey('second-nat-$_country'),
+                                initialValue: _secondNationality,
+                                decoration: const InputDecoration(
+                                  labelText: 'Segunda nacionalidad *',
+                                ),
+                                items: kNacionalidadesCatalogo
+                                    .where(
+                                      (n) =>
+                                          n !=
+                                          nacionalidadDesdeCurp(
+                                            _fields['curp']!.text,
+                                            paisDomicilio: _country,
+                                          ),
+                                    )
+                                    .map(
+                                      (n) => DropdownMenuItem(
+                                        value: n,
+                                        child: Text(n),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: _loading
+                                    ? null
+                                    : (val) => setState(
+                                        () => _secondNationality = val,
+                                      ),
+                                autovalidateMode:
+                                    AutovalidateMode.onUserInteraction,
+                                validator: (val) =>
+                                    _hasDualNationality && val == null
+                                    ? 'Selecciona tu segunda nacionalidad.'
+                                    : null,
+                              ),
+                            ],
+                            const SizedBox(height: 14),
+                            _field(
+                              'codigoPostal',
+                              _countryCode == 'MX'
+                                  ? 'Código postal (5 dígitos) *'
+                                  : 'Código postal *',
+                              hint: _countryCode == 'MX'
+                                  ? 'Ingresa primero el código postal para completar el domicilio'
+                                  : 'Ingresa el código postal para intentar completar el domicilio',
+                              keyboardType: _countryCode == 'MX'
+                                  ? TextInputType.number
+                                  : TextInputType.text,
+                            ),
+                            if (_postalLookupLoading)
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 14),
+                                child: LinearProgressIndicator(),
+                              )
+                            else if (_postalLookupMessage != null)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 14),
+                                child: Text(
+                                  _postalLookupMessage!,
+                                  style: TextStyle(
+                                    color: _postalFieldsLocked
+                                        ? kSuccessFg
+                                        : kErrorFg,
+                                    fontSize: 12,
                                   ),
                                 ),
+                              ),
+                            _field(
+                              'estado',
+                              'Estado / Entidad Federativa *',
+                              hint: 'Se completa con el código postal; puedes corregirlo',
+                            ),
+                            const SizedBox(height: 14),
+                            _field(
+                              'municipio',
+                              'Municipio o Alcaldía *',
+                              hint: 'Ej. Guanajuato (solo letras, 2-100 caracteres)',
+                            ),
+                            _field(
+                              'colonia',
+                              'Colonia *',
+                              hint: 'Se completa con el código postal; puedes corregirla',
+                            ),
+                            _field(
+                              'calle',
+                              'Calle *',
+                              hint: 'Ej. Av. Juárez (2-100 caracteres)',
+                            ),
+                            _field(
+                              'numeroExterior',
+                              'Número exterior *',
+                              hint: 'Ej. 124-A (1-20 caracteres)',
+                            ),
+                            _field(
+                              'numeroInterior',
+                              'Número interior (opcional)',
+                              hint: 'Ej. Depto 4B (máx. 20 caracteres)',
+                            ),
+                          ]),
+                        if (_currentStep == 3)
+                          _section('4. Actividad Laboral e Ingresos', [
+                            DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              initialValue: _fields['ocupacion']!.text.isEmpty
+                                  ? null
+                                  : _fields['ocupacion']!.text,
+                              decoration: const InputDecoration(
+                                labelText: 'Ocupación o Profesión *',
+                              ),
+                              items: kOcupacionesCatalogo
+                                  .map(
+                                    (occupation) => DropdownMenuItem(
+                                      value: occupation,
+                                      child: Text(occupation),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: _loading
+                                  ? null
+                                  : (value) {
+                                      _fields['ocupacion']!.text = value ?? '';
+                                      setState(() {});
+                                    },
+                              autovalidateMode:
+                                  AutovalidateMode.onUserInteraction,
+                              validator: (value) =>
+                                  value == null || value.isEmpty
+                                  ? 'Selecciona una ocupación del catálogo.'
+                                  : null,
+                            ),
+                            const SizedBox(height: 14),
+                            _field(
+                              'empresa',
+                              'Empresa o Lugar de Trabajo *',
+                              hint: 'Ej. Soluciones Digitales S.A. (2-100 caracteres)',
+                            ),
+                            DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              initialValue:
+                                  _fields['ingresoMensual']!.text.isEmpty
+                                  ? null
+                                  : _fields['ingresoMensual']!.text,
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'Ingreso mensual estimado (catálogo) *',
+                                helperText: 'Selecciona el monto aproximado del catálogo.',
+                              ),
+                              items: kIngresosMensualesCatalogo
+                                  .map(
+                                    (amount) => DropdownMenuItem(
+                                      value: amount.toString(),
+                                      child: Text(
+                                        '\$${amount.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',')} MXN',
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: _loading
+                                  ? null
+                                  : (value) {
+                                      _fields['ingresoMensual']!.text =
+                                          value ?? '';
+                                      setState(() {});
+                                    },
+                              validator: (value) =>
+                                  value == null || value.isEmpty
+                                  ? 'Selecciona un ingreso mensual del catálogo.'
+                                  : _validateField(value, 'ingresoMensual'),
+                            ),
+                          ]),
+                        if (_currentStep == 4)
+                          _section('5. Credenciales de Seguridad', [
+                            _field(
+                              'password',
+                              'Contraseña de acceso *',
+                              hint: '8-64 caracteres con mayúscula, minúscula, número y símbolo',
+                              obscure: true,
+                            ),
+                            _field(
+                              'passwordConfirmacion',
+                              'Confirmar contraseña *',
+                              hint: 'Repite exactamente la misma contraseña',
+                              obscure: true,
+                            ),
+                            PasswordRequirementsList(
+                              password: _fields['password']!.text,
+                              confirmation:
+                                  _fields['passwordConfirmacion']!.text,
+                            ),
+                          ]),
+                        if (_currentStep == 4) const SizedBox(height: 8),
+                        if (_currentStep == 4)
+                          Material(
+                            color: const Color(0xFFF8FAFC),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              side: const BorderSide(color: Color(0xFFE2E8F0)),
+                            ),
+                            child: Column(
+                              children: [
+                                CheckboxListTile(
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                  value: _acceptedPrivacy,
+                                  activeColor: primaryNavy,
+                                  onChanged: _loading
+                                      ? null
+                                      : (value) => setState(
+                                          () =>
+                                              _acceptedPrivacy = value ?? false,
+                                        ),
+                                  title: const Text(
+                                    'He leído y acepto los Términos, Condiciones de Apertura y el Aviso de Privacidad Institucional.',
+                                    style: TextStyle(
+                                      color: textDark,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                    left: 48,
+                                    bottom: 10,
+                                    right: 12,
+                                  ),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: TextButton.icon(
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: accentBlue,
+                                        padding: EdgeInsets.zero,
+                                      ),
+                                      onPressed: _showTermsAndConditions,
+                                      icon: const Icon(
+                                        Icons.description_outlined,
+                                        size: 18,
+                                      ),
+                                      label: const Text(
+                                        'Consultar términos y condiciones legales completos',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          decoration: TextDecoration.underline,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (_error != null) ...[
+                          const SizedBox(height: 16),
+                          _RegistrationError(message: _error!),
+                        ],
+                        const SizedBox(height: 20),
+                        Row(
+                          children: [
+                            if (_currentStep > 0)
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: _loading
+                                      ? null
+                                      : () => setState(() {
+                                          _currentStep--;
+                                          _error = null;
+                                        }),
+                                  child: const Text('Anterior'),
+                                ),
+                              ),
+                            if (_currentStep > 0) const SizedBox(width: 12),
+                            Expanded(
+                              child: FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: _currentStep == 4
+                                      ? goldAccent
+                                      : primaryNavy,
+                                  foregroundColor: _currentStep == 4
+                                      ? textDark
+                                      : Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 16,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                onPressed: _loading ? null : _continue,
+                                child: _loading
+                                    ? const SizedBox.square(
+                                        dimension: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: textDark,
+                                        ),
+                                      )
+                                    : Text(
+                                        _currentStep == 4
+                                            ? 'Crear cuenta'
+                                            : 'Continuar',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 15,
+                                          letterSpacing: 0.5,
+                                        ),
+                                      ),
                               ),
                             ),
                           ],
                         ),
-                      ),
-                      if (_error != null) ...[
-                        const SizedBox(height: 16),
-                        _RegistrationError(message: _error!),
                       ],
-                      const SizedBox(height: 20),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: goldAccent,
-                          foregroundColor: textDark,
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        onPressed: _loading ? null : _submit,
-                        child: _loading
-                            ? const SizedBox.square(
-                                dimension: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: textDark),
-                              )
-                            : const Text(
-                                'Crear cuenta',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, letterSpacing: 0.5),
-                              ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -934,14 +1777,274 @@ class _RegistrationPageState extends State<RegistrationPage> {
           ),
         ),
       ),
-      ),
     );
   }
 }
 
+class _CountryOption {
+  const _CountryOption(this.code, this.name);
+
+  final String code;
+  final String name;
+}
+
+String resolverMunicipioCodigoPostal(
+  String codigoPostal, {
+  String? municipioReportado,
+  required String localidad,
+}) {
+  const municipiosPorCodigoPostal = {'37810': 'Dolores Hidalgo'};
+  return municipiosPorCodigoPostal[codigoPostal] ??
+      (municipioReportado?.isNotEmpty == true
+          ? municipioReportado!
+          : localidad);
+}
+
+const List<String> kOcupacionesCatalogo = [
+  'Abogado',
+  'Administrador',
+  'Agricultor',
+  'Albañil',
+  'Analista',
+  'Arquitecto',
+  'Artista',
+  'Comerciante',
+  'Contador',
+  'Cocinero',
+  'Dentista',
+  'Diseñador',
+  'Docente',
+  'Enfermero',
+  'Estudiante',
+  'Empleado administrativo',
+  'Empresario',
+  'Ingeniero',
+  'Investigador',
+  'Jornalero',
+  'Mecánico',
+  'Médico',
+  'Mensajero',
+  'Obrero',
+  'Oficinista',
+  'Operador',
+  'Policía',
+  'Programador',
+  'Psicólogo',
+  'Secretario',
+  'Técnico',
+  'Vendedor',
+  'Veterinario',
+  'Otro',
+];
+
+const List<int> kIngresosMensualesCatalogo = [
+  1000,
+  2500,
+  5000,
+  7500,
+  10000,
+  15000,
+  20000,
+  30000,
+  50000,
+  75000,
+  100000,
+  150000,
+  200000,
+  500000,
+];
+
+final RegExp _localityPattern = RegExp(
+  r"^[\p{L}\p{M}0-9\s.,'’()\-]+$",
+  unicode: true,
+);
+
+String? calcularCurp({
+  required String nombres,
+  required String segundoNombre,
+  required String apellidoPaterno,
+  required String apellidoMaterno,
+  required DateTime? fechaNacimiento,
+  required String? sexo,
+  required String? entidadNacimiento,
+}) {
+  if (fechaNacimiento == null ||
+      sexo == null ||
+      (sexo != 'FEMENINO' && sexo != 'MASCULINO') ||
+      entidadNacimiento == null) {
+    return null;
+  }
+
+  final paterno = _curpName(apellidoPaterno);
+  final materno = _curpName(apellidoMaterno);
+  final allGivenNames = '$nombres $segundoNombre'
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where(
+        (name) =>
+            name.isNotEmpty && !_curpParticles.contains(name.toUpperCase()),
+      )
+      .toList();
+  if (paterno.isEmpty || materno.isEmpty || allGivenNames.isEmpty) return null;
+
+  final givenNames = allGivenNames
+      .map(_normalizeCurpCharacters)
+      .where((name) => name.isNotEmpty)
+      .toList();
+  if (givenNames.isEmpty) return null;
+  final selectedGivenName =
+      givenNames.length > 1 &&
+          (givenNames.first == 'JOSE' || givenNames.first == 'MARIA')
+      ? givenNames[1]
+      : givenNames.first;
+  if (selectedGivenName.isEmpty) return null;
+
+  final stateCode = _curpStateCodes[entidadNacimiento];
+  if (stateCode == null) return null;
+  final date = fechaNacimiento;
+  final datePart =
+      '${(date.year % 100).toString().padLeft(2, '0')}${date.month.toString().padLeft(2, '0')}${date.day.toString().padLeft(2, '0')}';
+  final sexCode = sexo == 'FEMENINO' ? 'M' : 'H';
+  final firstFour = [
+    paterno[0],
+    _firstVowelAfterInitial(paterno),
+    materno[0],
+    selectedGivenName[0],
+  ].join();
+  final internalConsonants = [
+    _firstInternalConsonant(paterno),
+    _firstInternalConsonant(materno),
+    _firstInternalConsonant(selectedGivenName),
+  ].join();
+  final homoclave = date.year < 2000 ? '0' : 'A';
+  final prefix =
+      '$firstFour$datePart$sexCode$stateCode$internalConsonants$homoclave';
+  if (prefix.length != 17) return null;
+  final sum = List<int>.generate(17, (index) {
+    final value = _curpAlphabet.indexOf(prefix[index]);
+    return value * (18 - index);
+  }).fold<int>(0, (total, value) => total + value);
+  final checkDigit = (10 - sum % 10) % 10;
+  return '$prefix$checkDigit';
+}
+
+const Set<String> _curpParticles = {
+  'DA',
+  'DAS',
+  'DE',
+  'DEL',
+  'DER',
+  'DI',
+  'DIE',
+  'DD',
+  'EL',
+  'LA',
+  'LAS',
+  'LOS',
+  'LE',
+  'LES',
+  'MAC',
+  'MC',
+  'VAN',
+  'VON',
+  'Y',
+};
+
+const String _curpAlphabet = '0123456789ABCDEFGHIJKLMNÑOPQRSTUVWXYZ';
+
+const Map<String, String> _curpStateCodes = {
+  'Aguascalientes': 'AS',
+  'Baja California': 'BC',
+  'Baja California Sur': 'BS',
+  'Campeche': 'CC',
+  'Chiapas': 'CS',
+  'Chihuahua': 'CH',
+  'Ciudad de México': 'DF',
+  'Coahuila': 'CL',
+  'Colima': 'CM',
+  'Durango': 'DG',
+  'Estado de México': 'MC',
+  'Guanajuato': 'GT',
+  'Guerrero': 'GR',
+  'Hidalgo': 'HG',
+  'Jalisco': 'JC',
+  'Michoacán': 'MN',
+  'Morelos': 'MS',
+  'Nayarit': 'NT',
+  'Nuevo León': 'NL',
+  'Oaxaca': 'OC',
+  'Puebla': 'PL',
+  'Querétaro': 'QT',
+  'Quintana Roo': 'QR',
+  'San Luis Potosí': 'SP',
+  'Sinaloa': 'SL',
+  'Sonora': 'SR',
+  'Tabasco': 'TC',
+  'Tamaulipas': 'TS',
+  'Tlaxcala': 'TL',
+  'Veracruz': 'VZ',
+  'Yucatán': 'YN',
+  'Zacatecas': 'ZS',
+  'Nacido en el extranjero': 'NE',
+};
+
+String nacionalidadDesdeCurp(String? curp, {required String paisDomicilio}) {
+  final normalized = curp?.trim().toUpperCase() ?? '';
+  if (!RegExp(r'^[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d$').hasMatch(normalized)) {
+    return 'Pendiente de CURP';
+  }
+  if (curpIndicaNacimientoMexico(normalized)) {
+    return 'Mexicana';
+  }
+  return nacionalidadParaPais(paisDomicilio);
+}
+
+bool curpIndicaNacimientoMexico(String? curp) {
+  final normalized = curp?.trim().toUpperCase() ?? '';
+  if (!RegExp(r'^[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d$').hasMatch(normalized)) {
+    return false;
+  }
+  final stateCode = normalized.substring(11, 13);
+  return stateCode != 'NE' && _curpStateCodes.values.contains(stateCode);
+}
+
+String _curpName(String value) {
+  final normalized = _normalizeCurpCharacters(value);
+  final words = normalized
+      .split(RegExp(r'\s+'))
+      .where((word) => word.isNotEmpty && !_curpParticles.contains(word))
+      .toList();
+  return words.join();
+}
+
+String _normalizeCurpCharacters(String value) => value
+    .toUpperCase()
+    .replaceAll(RegExp('[ÁÀÄÂ]'), 'A')
+    .replaceAll(RegExp('[ÉÈËÊ]'), 'E')
+    .replaceAll(RegExp('[ÍÌÏÎ]'), 'I')
+    .replaceAll(RegExp('[ÓÒÖÔ]'), 'O')
+    .replaceAll(RegExp('[ÚÙÜÛ]'), 'U')
+    .replaceAll('Ñ', 'X')
+    .replaceAll(RegExp(r'[^A-Z]'), '');
+
+String _firstVowelAfterInitial(String name) {
+  for (var index = 1; index < name.length; index++) {
+    if ('AEIOU'.contains(name[index])) return name[index];
+  }
+  return 'X';
+}
+
+String _firstInternalConsonant(String name) {
+  for (var index = 1; index < name.length; index++) {
+    if (RegExp(r'^[B-DF-HJ-NP-TV-Z]$').hasMatch(name[index])) {
+      return name[index];
+    }
+  }
+  return 'X';
+}
+
 class _RegistrationError extends StatelessWidget {
   const _RegistrationError({required this.message});
-
   final String message;
 
   @override
@@ -959,7 +2062,10 @@ class _RegistrationError extends StatelessWidget {
         Expanded(
           child: Text(
             message,
-            style: const TextStyle(color: Color(0xFF8F1D14), fontWeight: FontWeight.w500),
+            style: const TextStyle(
+              color: Color(0xFF8F1D14),
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ),
       ],

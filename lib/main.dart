@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -37,7 +39,8 @@ class GestoPagoPwa extends StatelessWidget {
             settings: const RouteSettings(name: '/register'),
             builder: (_) => RegistrationPage(
               apiUrl: apiUrl,
-              register: (payload) => ApiService(apiUrl).registerCustomer(payload),
+              register: (payload) =>
+                  ApiService(apiUrl).registerCustomer(payload),
             ),
           );
         }
@@ -106,7 +109,9 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
   }
 
   @override
-  Future<bool> didPushRouteInformation(RouteInformation routeInformation) async {
+  Future<bool> didPushRouteInformation(
+    RouteInformation routeInformation,
+  ) async {
     final path = routeInformation.uri.path;
     if (_token != null && (path == '/login' || path == '/' || path.isEmpty)) {
       await _signOut(notice: 'Sesión cerrada al regresar al inicio de sesión.');
@@ -198,7 +203,8 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
   Future<void> _verifyCode() async {
     if (_challengeId == null || _code.text.trim().length != 6) {
       setState(
-        () => _error = 'Escribe el código de seis dígitos de Google Authenticator.',
+        () => _error =
+            'Escribe el código de seis dígitos de Google Authenticator.',
       );
       return;
     }
@@ -230,7 +236,9 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
   void _completeLogin(Map<String, dynamic> result) {
     final token = result['token'] as String?;
     if (token == null || token.isEmpty) {
-      throw const ApiException('La verificación no devolvió un token de acceso.');
+      throw const ApiException(
+        'La verificación no devolvió un token de acceso.',
+      );
     }
     setState(() {
       _token = token;
@@ -274,20 +282,16 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
   Future<void> _openForgotPassword() async {
     await showDialog<void>(
       context: context,
-      builder: (context) => _ForgotPasswordDialog(
-        api: _api,
-        initialEmail: _email.text.trim(),
-      ),
+      builder: (context) =>
+          _ForgotPasswordDialog(api: _api, initialEmail: _email.text.trim()),
     );
   }
 
   Future<void> _openRecover2fa() async {
     final recoveredChallenge = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (context) => _Recover2faDialog(
-        api: _api,
-        initialEmail: _email.text.trim(),
-      ),
+      builder: (context) =>
+          _Recover2faDialog(api: _api, initialEmail: _email.text.trim()),
     );
     if (recoveredChallenge != null && mounted) {
       setState(() {
@@ -343,10 +347,7 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
             PuntoListoLogo(size: 32, borderRadius: 8),
             SizedBox(width: 10),
             Flexible(
-              child: Text(
-                'PuntoListo',
-                overflow: TextOverflow.ellipsis,
-              ),
+              child: Text('PuntoListo', overflow: TextOverflow.ellipsis),
             ),
           ],
         ),
@@ -356,14 +357,21 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
               padding: const EdgeInsets.only(right: 16),
               child: Center(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: const Text(
                     'PAGOS Y RECARGAS',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.8),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                    ),
                   ),
                 ),
               ),
@@ -396,7 +404,10 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
 
             return Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 24),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 36,
+                  vertical: 24,
+                ),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 1040),
                   child: Row(
@@ -405,7 +416,10 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
                       Expanded(
                         flex: 5,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 52),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 40,
+                            vertical: 52,
+                          ),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(28),
                             gradient: const LinearGradient(
@@ -441,7 +455,10 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
                               ),
                               const SizedBox(height: 36),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 7,
+                                ),
                                 decoration: BoxDecoration(
                                   color: Colors.white.withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(20),
@@ -449,7 +466,11 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
                                 child: const Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.lock_outline_rounded, color: kGoldButton, size: 15),
+                                    Icon(
+                                      Icons.lock_outline_rounded,
+                                      color: kGoldButton,
+                                      size: 15,
+                                    ),
                                     SizedBox(width: 8),
                                     Text(
                                       'Conexión protegida · 2FA',
@@ -467,10 +488,7 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
                         ),
                       ),
                       const SizedBox(width: 36),
-                      Expanded(
-                        flex: 5,
-                        child: Center(child: authCard),
-                      ),
+                      Expanded(flex: 5, child: Center(child: authCard)),
                     ],
                   ),
                 ),
@@ -488,9 +506,7 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Center(
-            child: PuntoListoLogo(size: 64, borderRadius: 16),
-          ),
+          const Center(child: PuntoListoLogo(size: 64, borderRadius: 16)),
           const SizedBox(height: 16),
           Text(
             'Bienvenido',
@@ -575,20 +591,28 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
               backgroundColor: kGoldButton,
               foregroundColor: kTextDark,
               padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
             onPressed: _loading ? null : _signIn,
             child: _loading
                 ? const SizedBox.square(
                     dimension: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: kTextDark),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: kTextDark,
+                    ),
                   )
                 : Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: const [
                       Text(
                         'Continuar',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
                       ),
                       SizedBox(width: 8),
                       Icon(Icons.arrow_forward_rounded, size: 20),
@@ -598,7 +622,10 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
           const SizedBox(height: 20),
           const Divider(),
           const SizedBox(height: 8),
-          const Text('¿Aún no tienes una cuenta bancaria?', textAlign: TextAlign.center),
+          const Text(
+            '¿Aún no tienes una cuenta bancaria?',
+            textAlign: TextAlign.center,
+          ),
           TextButton(
             onPressed: _loading ? null : _openRegistration,
             style: TextButton.styleFrom(foregroundColor: kBrandNavy),
@@ -617,11 +644,7 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(
-            Icons.devices_outlined,
-            size: 48,
-            color: kAccentBlue,
-          ),
+          const Icon(Icons.devices_outlined, size: 48, color: kAccentBlue),
           const SizedBox(height: 16),
           Text(
             'Ya existe una sesión activa',
@@ -644,7 +667,9 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
               backgroundColor: kBrandNavy,
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
             onPressed: _loading ? null : _replaceActiveSession,
             child: Text(
@@ -674,11 +699,7 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Icon(
-          Icons.verified_user_outlined,
-          size: 48,
-          color: kBrandNavy,
-        ),
+        const Icon(Icons.verified_user_outlined, size: 48, color: kBrandNavy),
         const SizedBox(height: 16),
         Text(
           _setupRequired
@@ -705,7 +726,11 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: const Color(0xFFDCE3EA)),
                 boxShadow: const [
-                  BoxShadow(color: Color(0x0A000000), blurRadius: 8, offset: Offset(0, 4)),
+                  BoxShadow(
+                    color: Color(0x0A000000),
+                    blurRadius: 8,
+                    offset: Offset(0, 4),
+                  ),
                 ],
               ),
               child: QrImageView(
@@ -726,7 +751,12 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
             LengthLimitingTextInputFormatter(6),
           ],
           textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 22, letterSpacing: 8, fontWeight: FontWeight.bold, color: kBrandNavy),
+          style: const TextStyle(
+            fontSize: 22,
+            letterSpacing: 8,
+            fontWeight: FontWeight.bold,
+            color: kBrandNavy,
+          ),
           decoration: const InputDecoration(
             labelText: 'Código de 6 dígitos',
             hintText: 'Ej. 123456',
@@ -745,7 +775,9 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
             backgroundColor: kGoldButton,
             foregroundColor: kTextDark,
             padding: const EdgeInsets.symmetric(vertical: 16),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
           ),
           onPressed: _loading ? null : _verifyCode,
           child: Text(
@@ -758,7 +790,9 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             TextButton(
-              onPressed: _loading ? null : () => setState(() => _needsCode = false),
+              onPressed: _loading
+                  ? null
+                  : () => setState(() => _needsCode = false),
               style: TextButton.styleFrom(foregroundColor: kTextDark),
               child: const Text('Volver al login'),
             ),
@@ -913,7 +947,8 @@ class _DashboardPageState extends State<DashboardPage> {
       if (mounted) setState(() => _products = products);
     } catch (e) {
       _checkUnauthorized(e);
-      if (mounted) setState(() => _error = 'No fue posible cargar el catálogo: $e');
+      if (mounted)
+        setState(() => _error = 'No fue posible cargar el catálogo: $e');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -949,7 +984,9 @@ class _DashboardPageState extends State<DashboardPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(res['mensaje'] ?? 'Catálogo sincronizado exitosamente.'),
+            content: Text(
+              res['mensaje'] ?? 'Catálogo sincronizado exitosamente.',
+            ),
           ),
         );
       }
@@ -957,7 +994,10 @@ class _DashboardPageState extends State<DashboardPage> {
       _checkUnauthorized(e);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al sincronizar: $e'), backgroundColor: kErrorFg),
+          SnackBar(
+            content: Text('Error al sincronizar: $e'),
+            backgroundColor: kErrorFg,
+          ),
         );
       }
     } finally {
@@ -1049,12 +1089,19 @@ class _DashboardPageState extends State<DashboardPage> {
                             const Text(
                               'PuntoListo',
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 17,
+                              ),
                             ),
                             Text(
                               'Ruta: $_currentRouteName',
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 11, color: kGoldButton, fontWeight: FontWeight.w600),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: kGoldButton,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ],
                         ),
@@ -1063,10 +1110,14 @@ class _DashboardPageState extends State<DashboardPage> {
                   ),
                   actions: [
                     Tooltip(
-                      message: 'La sesión se cierra tras 3 minutos sin actividad',
+                      message:
+                          'La sesión se cierra tras 3 minutos sin actividad',
                       child: Container(
                         margin: const EdgeInsets.symmetric(vertical: 10),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
                         decoration: BoxDecoration(
                           color: isWarningWindow
                               ? kGoldButton
@@ -1085,7 +1136,9 @@ class _DashboardPageState extends State<DashboardPage> {
                             Text(
                               _formattedRemainingTime,
                               style: TextStyle(
-                                color: isWarningWindow ? kTextDark : Colors.white,
+                                color: isWarningWindow
+                                    ? kTextDark
+                                    : Colors.white,
                                 fontWeight: FontWeight.w700,
                                 fontSize: 12,
                               ),
@@ -1102,9 +1155,17 @@ class _DashboardPageState extends State<DashboardPage> {
                           side: BorderSide.none,
                           label: Text(
                             widget.userEmail,
-                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                          avatar: const Icon(Icons.person, color: kGoldButton, size: 16),
+                          avatar: const Icon(
+                            Icons.person,
+                            color: kGoldButton,
+                            size: 16,
+                          ),
                         ),
                       ),
                     IconButton(
@@ -1149,10 +1210,16 @@ class _DashboardPageState extends State<DashboardPage> {
                               padding: const EdgeInsets.symmetric(vertical: 16),
                               child: extendRail
                                   ? const Padding(
-                                      padding: EdgeInsets.symmetric(horizontal: 16),
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 16,
+                                      ),
                                       child: Row(
                                         children: [
-                                          Icon(Icons.shield_rounded, color: kAccentBlue, size: 18),
+                                          Icon(
+                                            Icons.shield_rounded,
+                                            color: kAccentBlue,
+                                            size: 18,
+                                          ),
                                           SizedBox(width: 8),
                                           Text(
                                             'MENÚ PRINCIPAL',
@@ -1166,7 +1233,11 @@ class _DashboardPageState extends State<DashboardPage> {
                                         ],
                                       ),
                                     )
-                                  : const Icon(Icons.shield_rounded, color: kAccentBlue, size: 22),
+                                  : const Icon(
+                                      Icons.shield_rounded,
+                                      color: kAccentBlue,
+                                      size: 22,
+                                    ),
                             ),
                             destinations: const [
                               NavigationRailDestination(
@@ -1181,7 +1252,9 @@ class _DashboardPageState extends State<DashboardPage> {
                               ),
                               NavigationRailDestination(
                                 icon: Icon(Icons.manage_accounts_outlined),
-                                selectedIcon: Icon(Icons.manage_accounts_rounded),
+                                selectedIcon: Icon(
+                                  Icons.manage_accounts_rounded,
+                                ),
                                 label: Text('Cuenta de Cliente'),
                               ),
                             ],
@@ -1212,10 +1285,16 @@ class _DashboardPageState extends State<DashboardPage> {
     final sortedCategories = categories.toList()..sort();
 
     final filtered = _products.where((p) {
-      final name = (p['nombre'] ?? p['producto'] ?? '').toString().toLowerCase();
+      final name = (p['nombre'] ?? p['producto'] ?? '')
+          .toString()
+          .toLowerCase();
       final cat = (p['servicio'] ?? p['categoria'] ?? '').toString();
-      final matchesQuery = _searchQuery.isEmpty || name.contains(_searchQuery.toLowerCase()) || cat.toLowerCase().contains(_searchQuery.toLowerCase());
-      final matchesCategory = _selectedCategory == null || cat == _selectedCategory;
+      final matchesQuery =
+          _searchQuery.isEmpty ||
+          name.contains(_searchQuery.toLowerCase()) ||
+          cat.toLowerCase().contains(_searchQuery.toLowerCase());
+      final matchesCategory =
+          _selectedCategory == null || cat == _selectedCategory;
       return matchesQuery && matchesCategory;
     }).toList();
 
@@ -1243,7 +1322,11 @@ class _DashboardPageState extends State<DashboardPage> {
                     backgroundColor: kSurfaceSoft,
                     label: Text(
                       '${filtered.length} disponibles',
-                      style: const TextStyle(color: kBrandNavy, fontWeight: FontWeight.w700, fontSize: 12),
+                      style: const TextStyle(
+                        color: kBrandNavy,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
                 ],
@@ -1253,11 +1336,13 @@ class _DashboardPageState extends State<DashboardPage> {
                 builder: (context, constraints) {
                   final searchField = TextField(
                     decoration: const InputDecoration(
-                      hintText: 'Buscar recarga o servicio (ej. Telcel, CFE)...',
+                      hintText:
+                          'Buscar recarga o servicio (ej. Telcel, CFE)...',
                       prefixIcon: Icon(Icons.search, color: kBrandNavy),
                       isDense: true,
                     ),
-                    onChanged: (val) => setState(() => _searchQuery = val.trim()),
+                    onChanged: (val) =>
+                        setState(() => _searchQuery = val.trim()),
                   );
                   final syncButton = FilledButton.icon(
                     onPressed: _syncProductsWithProvider,
@@ -1295,18 +1380,23 @@ class _DashboardPageState extends State<DashboardPage> {
                         label: const Text('Todos'),
                         selected: _selectedCategory == null,
                         selectedColor: kAccentBlue.withValues(alpha: 0.2),
-                        onSelected: (_) => setState(() => _selectedCategory = null),
+                        onSelected: (_) =>
+                            setState(() => _selectedCategory = null),
                       ),
                       const SizedBox(width: 8),
-                      ...sortedCategories.map((c) => Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text(c),
-                              selected: _selectedCategory == c,
-                              selectedColor: kAccentBlue.withValues(alpha: 0.2),
-                              onSelected: (sel) => setState(() => _selectedCategory = sel ? c : null),
+                      ...sortedCategories.map(
+                        (c) => Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(c),
+                            selected: _selectedCategory == c,
+                            selectedColor: kAccentBlue.withValues(alpha: 0.2),
+                            onSelected: (sel) => setState(
+                              () => _selectedCategory = sel ? c : null,
                             ),
-                          )),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -1327,16 +1417,27 @@ class _DashboardPageState extends State<DashboardPage> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.search_off_rounded, size: 60, color: Color(0xFF68788A)),
+                      const Icon(
+                        Icons.search_off_rounded,
+                        size: 60,
+                        color: Color(0xFF68788A),
+                      ),
                       const SizedBox(height: 12),
                       Text(
-                        _products.isEmpty ? 'No hay productos disponibles.' : 'No se encontraron coincidencias.',
-                        style: const TextStyle(fontSize: 16, color: Color(0xFF68788A)),
+                        _products.isEmpty
+                            ? 'No hay productos disponibles.'
+                            : 'No se encontraron coincidencias.',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          color: Color(0xFF68788A),
+                        ),
                       ),
                       if (_products.isEmpty) ...[
                         const SizedBox(height: 12),
                         FilledButton(
-                          style: FilledButton.styleFrom(backgroundColor: kBrandNavy),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: kBrandNavy,
+                          ),
                           onPressed: _loadProducts,
                           child: const Text('Recargar Catálogo'),
                         ),
@@ -1347,7 +1448,9 @@ class _DashboardPageState extends State<DashboardPage> {
               : LayoutBuilder(
                   builder: (context, constraints) {
                     final width = constraints.maxWidth;
-                    final crossAxisCount = width > 1100 ? 4 : (width > 750 ? 3 : (width > 480 ? 2 : 1));
+                    final crossAxisCount = width > 1100
+                        ? 4
+                        : (width > 750 ? 3 : (width > 480 ? 2 : 1));
                     final cardExtent = crossAxisCount == 1 ? 215.0 : 240.0;
                     return GridView.builder(
                       padding: EdgeInsets.all(width < 460 ? 14 : 20),
@@ -1382,27 +1485,46 @@ class _ProductCard extends StatelessWidget {
 
   IconData _iconForProduct(String name, String category, bool isService) {
     final text = '$name $category'.toLowerCase();
-    if (text.contains('cfe') || text.contains('luz') || text.contains('energ')) {
+    if (text.contains('cfe') ||
+        text.contains('luz') ||
+        text.contains('energ')) {
       return Icons.electrical_services_rounded;
     }
     if (text.contains('agua')) return Icons.water_drop_rounded;
-    if (text.contains('telcel') || text.contains('movistar') || text.contains('at&t') || text.contains('unefon') || !isService) {
+    if (text.contains('telcel') ||
+        text.contains('movistar') ||
+        text.contains('at&t') ||
+        text.contains('unefon') ||
+        !isService) {
       return Icons.smartphone_rounded;
     }
-    if (text.contains('internet') || text.contains('telmex') || text.contains('izzi') || text.contains('totalplay')) {
+    if (text.contains('internet') ||
+        text.contains('telmex') ||
+        text.contains('izzi') ||
+        text.contains('totalplay')) {
       return Icons.wifi_rounded;
     }
     if (text.contains('gas')) return Icons.local_fire_department_rounded;
-    if (text.contains('cine') || text.contains('spotify') || text.contains('netflix') || text.contains('amazon')) {
+    if (text.contains('cine') ||
+        text.contains('spotify') ||
+        text.contains('netflix') ||
+        text.contains('amazon')) {
       return Icons.subscriptions_rounded;
     }
     return Icons.bolt_rounded;
   }
 
   void _showProductDetails(BuildContext context) {
-    final name = (product['nombre'] ?? product['producto'] ?? 'Servicio GestoPago').toString();
-    final category = (product['servicio'] ?? product['categoria'] ?? 'General').toString();
-    final description = (product['descripcion'] ?? product['legend'] ?? 'Producto disponible para operación inmediata.').toString();
+    final name =
+        (product['nombre'] ?? product['producto'] ?? 'Servicio GestoPago')
+            .toString();
+    final category = (product['servicio'] ?? product['categoria'] ?? 'General')
+        .toString();
+    final description =
+        (product['descripcion'] ??
+                product['legend'] ??
+                'Producto disponible para operación inmediata.')
+            .toString();
     final price = product['precio'];
     final code = product['codigoProducto'] ?? product['idProducto'] ?? 'N/D';
     final serviceId = product['idServicio'] ?? 'N/D';
@@ -1420,11 +1542,21 @@ class _ProductCard extends StatelessWidget {
                 color: const Color(0xFFE8F1F5),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(_iconForProduct(name, category, isService), color: kBrandNavy),
+              child: Icon(
+                _iconForProduct(name, category, isService),
+                color: kBrandNavy,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: kBrandNavy)),
+              child: Text(
+                name,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 17,
+                  color: kBrandNavy,
+                ),
+              ),
             ),
           ],
         ),
@@ -1436,37 +1568,68 @@ class _ProductCard extends StatelessWidget {
               spacing: 8,
               runSpacing: 6,
               children: [
-                Chip(label: Text(category, style: const TextStyle(fontSize: 12))),
+                Chip(
+                  label: Text(category, style: const TextStyle(fontSize: 12)),
+                ),
                 Chip(
                   backgroundColor: const Color(0xFFEDFBF5),
                   label: Text(
                     isService ? 'Pago de servicio' : 'Recarga / Pin',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF0F766E), fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF0F766E),
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            Text(description, style: const TextStyle(fontSize: 13, height: 1.4, color: kTextDark)),
+            Text(
+              description,
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                color: kTextDark,
+              ),
+            ),
             const Divider(height: 24),
-            Text('Código Producto: $code  |  ID Servicio: $serviceId', style: const TextStyle(fontSize: 12, color: Color(0xFF68788A))),
+            Text(
+              'Código Producto: $code  |  ID Servicio: $serviceId',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF68788A)),
+            ),
             const SizedBox(height: 8),
             Text(
-              price != null ? 'Precio: \$${price.toString()} MXN' : 'Monto variable definido por el usuario',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: kBrandNavy),
+              price != null
+                  ? 'Precio: \$${price.toString()} MXN'
+                  : 'Monto variable definido por el usuario',
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: kBrandNavy,
+              ),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cerrar')),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cerrar'),
+          ),
           FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: kGoldButton, foregroundColor: kTextDark),
+            style: FilledButton.styleFrom(
+              backgroundColor: kGoldButton,
+              foregroundColor: kTextDark,
+            ),
             onPressed: () {
               Navigator.pop(context);
               onBuy();
             },
             icon: const Icon(Icons.shopping_cart_checkout_rounded, size: 18),
-            label: const Text('Comprar ahora', style: TextStyle(fontWeight: FontWeight.bold)),
+            label: const Text(
+              'Comprar ahora',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
           ),
         ],
       ),
@@ -1475,9 +1638,13 @@ class _ProductCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = (product['nombre'] ?? product['producto'] ?? 'Servicio GestoPago').toString();
-    final category = (product['servicio'] ?? product['categoria'] ?? 'General').toString();
-    final description = (product['descripcion'] ?? product['legend'] ?? '').toString();
+    final name =
+        (product['nombre'] ?? product['producto'] ?? 'Servicio GestoPago')
+            .toString();
+    final category = (product['servicio'] ?? product['categoria'] ?? 'General')
+        .toString();
+    final description = (product['descripcion'] ?? product['legend'] ?? '')
+        .toString();
     final price = product['precio'];
     final formattedPrice = price == null ? null : '\$${price.toString()} MXN';
     final isService = int.tryParse('${product['tipoFront']}') == 2;
@@ -1505,12 +1672,19 @@ class _ProductCard extends StatelessWidget {
                       color: const Color(0xFFE8F1F5),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Icon(_iconForProduct(name, category, isService), color: kAccentBlue, size: 22),
+                    child: Icon(
+                      _iconForProduct(name, category, isService),
+                      color: kAccentBlue,
+                      size: 22,
+                    ),
                   ),
                   const Spacer(),
                   if (formattedPrice != null)
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: kGoldButton.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(8),
@@ -1518,7 +1692,11 @@ class _ProductCard extends StatelessWidget {
                       ),
                       child: Text(
                         formattedPrice,
-                        style: const TextStyle(fontWeight: FontWeight.bold, color: kTextDark, fontSize: 13),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: kTextDark,
+                          fontSize: 13,
+                        ),
                       ),
                     ),
                 ],
@@ -1539,7 +1717,11 @@ class _ProductCard extends StatelessWidget {
                 category,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: kAccentBlue, fontWeight: FontWeight.w600, fontSize: 12),
+                style: const TextStyle(
+                  color: kAccentBlue,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                ),
               ),
               if (description.isNotEmpty) ...[
                 const SizedBox(height: 8),
@@ -1548,7 +1730,11 @@ class _ProductCard extends StatelessWidget {
                     description,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Color(0xFF68788A), fontSize: 12, height: 1.3),
+                    style: const TextStyle(
+                      color: Color(0xFF68788A),
+                      fontSize: 12,
+                      height: 1.3,
+                    ),
                   ),
                 ),
               ] else
@@ -1561,11 +1747,19 @@ class _ProductCard extends StatelessWidget {
                     backgroundColor: kGoldButton,
                     foregroundColor: kTextDark,
                     padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                   onPressed: onBuy,
-                  icon: const Icon(Icons.shopping_cart_checkout_rounded, size: 18),
-                  label: const Text('Comprar', style: TextStyle(fontWeight: FontWeight.bold)),
+                  icon: const Icon(
+                    Icons.shopping_cart_checkout_rounded,
+                    size: 18,
+                  ),
+                  label: const Text(
+                    'Comprar',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
                 ),
               ),
             ],
@@ -1606,13 +1800,16 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
   String? _error;
   String? _resultMessage;
   String? _outcomeType;
+  late final String _purchaseUpc = _generatePurchaseUpc();
 
   bool get _isService => int.tryParse('${widget.product['tipoFront']}') == 2;
   String get _productName =>
-      (widget.product['nombre'] ?? widget.product['producto'] ?? 'Producto').toString();
+      (widget.product['nombre'] ?? widget.product['producto'] ?? 'Producto')
+          .toString();
   double? get _catalogPrice => double.tryParse('${widget.product['precio']}');
-  int? get _productId =>
-      int.tryParse('${widget.product['codigoProducto'] ?? widget.product['idProducto']}');
+  int? get _productId => int.tryParse(
+    '${widget.product['codigoProducto'] ?? widget.product['idProducto']}',
+  );
   int? get _serviceId => int.tryParse('${widget.product['idServicio']}');
 
   @override
@@ -1626,11 +1823,16 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
 
   Future<void> _requestPin() async {
     if (_phone.text.trim().length != 10) {
-      setState(() => _error = 'El teléfono destino debe tener exactamente 10 dígitos.');
+      setState(
+        () => _error = 'El teléfono destino debe tener exactamente 10 dígitos.',
+      );
       return;
     }
-    if (_isService && (_reference.text.trim().isEmpty || _amount.text.trim().isEmpty)) {
-      setState(() => _error = 'Ingresa la referencia del servicio y el monto a pagar.');
+    if (_isService &&
+        (_reference.text.trim().isEmpty || _amount.text.trim().isEmpty)) {
+      setState(
+        () => _error = 'Ingresa la referencia del servicio y el monto a pagar.',
+      );
       return;
     }
 
@@ -1639,7 +1841,9 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
       _error = null;
     });
     try {
-      final amount = _isService ? double.tryParse(_amount.text.trim()) : _catalogPrice;
+      final amount = _isService
+          ? double.tryParse(_amount.text.trim())
+          : _catalogPrice;
       await widget.api.requestPurchasePin(
         widget.token,
         concept: _productName,
@@ -1652,7 +1856,9 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('PIN de autorización enviado a tu correo registrado.'),
+            content: Text(
+              'PIN de autorización enviado a tu correo registrado.',
+            ),
             backgroundColor: kBrandNavy,
           ),
         );
@@ -1674,7 +1880,10 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
   Future<void> _confirmPurchase() async {
     widget.onActivity();
     if (_pin.text.trim().length != 6) {
-      setState(() => _error = 'Ingresa el código PIN de 6 dígitos enviado a tu correo.');
+      setState(
+        () =>
+            _error = 'Ingresa el código PIN de 6 dígitos enviado a tu correo.',
+      );
       return;
     }
 
@@ -1684,14 +1893,18 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
       _outcomeType = null;
     });
     try {
-      final amount = _isService ? double.tryParse(_amount.text.trim()) : _catalogPrice;
+      final amount = _isService
+          ? double.tryParse(_amount.text.trim())
+          : _catalogPrice;
       // No se envía numeroCuenta ya que el backend lo determina automáticamente de la sesión
       final request = <String, dynamic>{
         'idProducto': _productId,
         'idServicio': _serviceId,
         'telefono': _phone.text.trim(),
         'pin': _pin.text.trim(),
-        if (_reference.text.trim().isNotEmpty) 'referencia': _reference.text.trim(),
+        'upc': _purchaseUpc,
+        if (_reference.text.trim().isNotEmpty)
+          'referencia': _reference.text.trim(),
         'monto': ?amount,
       };
 
@@ -1714,24 +1927,54 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
       }
       final msg = e.message;
       final lower = msg.toLowerCase();
+      final details = e.details ?? const <String, dynamic>{};
+      final legend =
+          (details['leyenda'] ??
+                  widget.product['descripcion'] ??
+                  widget.product['legend'] ??
+                  'Sin nota adicional para este producto.')
+              .toString();
+      final productName = (details['producto'] ?? _productName).toString();
+      final rejectedUpc = (details['upc'] ?? _purchaseUpc).toString();
       setState(() {
-        if (lower.contains('indeterminado') || lower.contains('no se pudo confirmar') || lower.contains('pendiente')) {
-          _outcomeType = 'PENDIENTE';
-        } else if (lower.contains('rechaz') || lower.contains('saldo insuficiente') || lower.contains('carrier')) {
+        if (details.isNotEmpty ||
+            lower.contains('rechaz') ||
+            lower.contains('saldo insuficiente') ||
+            lower.contains('carrier')) {
           _outcomeType = 'RECHAZADA';
+        } else if (lower.contains('indeterminado') ||
+            lower.contains('no se pudo confirmar') ||
+            lower.contains('pendiente')) {
+          _outcomeType = 'PENDIENTE';
         } else {
           _outcomeType = 'COMUNICACION';
         }
-        _error = msg;
+        _error =
+            '$msg\n\nProducto: $productName\nNota del producto: $legend\nUPC: $rejectedUpc';
       });
     } catch (_) {
       setState(() {
         _outcomeType = 'COMUNICACION';
-        _error = 'Error de comunicación con el servidor. Verifica tu conexión antes de reintentar.';
+        _error =
+            'Error de comunicación con el servidor. Verifica tu conexión antes de reintentar.'
+            '\n\nProducto: $_productName'
+            '\nNota del producto: ${_productLegend.isEmpty ? 'Sin nota adicional para este producto.' : _productLegend}'
+            '\nUPC: $_purchaseUpc';
       });
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  String get _productLegend =>
+      (widget.product['descripcion'] ?? widget.product['legend'] ?? '')
+          .toString()
+          .trim();
+
+  String _generatePurchaseUpc() {
+    const characters = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    final random = Random.secure();
+    return 'UPC${List.generate(12, (_) => characters[random.nextInt(characters.length)]).join()}';
   }
 
   @override
@@ -1745,7 +1988,11 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
           Expanded(
             child: Text(
               _productName,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: kBrandNavy),
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 18,
+                color: kBrandNavy,
+              ),
             ),
           ),
         ],
@@ -1765,14 +2012,20 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.account_balance_wallet, color: kAccentBlue),
+                    const Icon(
+                      Icons.account_balance_wallet,
+                      color: kAccentBlue,
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         _catalogPrice != null
                             ? 'Precio a debitar: \$${_catalogPrice!.toStringAsFixed(2)} MXN'
                             : 'Pago de servicio con monto variable',
-                        style: const TextStyle(fontWeight: FontWeight.bold, color: kBrandNavy),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: kBrandNavy,
+                        ),
                       ),
                     ),
                   ],
@@ -1813,7 +2066,9 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: _amount,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   maxLength: 11,
                   inputFormatters: [
                     DecimalInputFormatter(),
@@ -1834,7 +2089,9 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
                     backgroundColor: kBrandNavy,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                   onPressed: _loading ? null : _requestPin,
                   icon: const Icon(Icons.mail_outline, size: 20),
@@ -1850,7 +2107,12 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
                     LengthLimitingTextInputFormatter(6),
                   ],
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 20, letterSpacing: 6, fontWeight: FontWeight.bold, color: kBrandNavy),
+                  style: const TextStyle(
+                    fontSize: 20,
+                    letterSpacing: 6,
+                    fontWeight: FontWeight.bold,
+                    color: kBrandNavy,
+                  ),
                   decoration: const InputDecoration(
                     labelText: 'PIN de 6 dígitos recibido por correo',
                     hintText: 'Ej. 123456',
@@ -1864,12 +2126,23 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
                     backgroundColor: kGoldButton,
                     foregroundColor: kTextDark,
                     padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                   onPressed: _loading ? null : _confirmPurchase,
                   child: _loading
-                      ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2, color: kTextDark))
-                      : const Text('Confirmar y Ejecutar Pago', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: kTextDark,
+                          ),
+                        )
+                      : const Text(
+                          'Confirmar y Ejecutar Pago',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
                 ),
               ],
               if (_error != null) ...[
@@ -1895,7 +2168,10 @@ class _PurchaseDialogState extends State<_PurchaseDialog> {
                       Expanded(
                         child: Text(
                           _resultMessage!,
-                          style: const TextStyle(color: Color(0xFF0F766E), fontWeight: FontWeight.bold),
+                          style: const TextStyle(
+                            color: Color(0xFF0F766E),
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ],
@@ -1962,7 +2238,10 @@ class _HistoryViewState extends State<_HistoryView> {
     try {
       final items = await widget.api.history(widget.token);
       final successfulOnly = items
-          .where((item) => (item['estatus'] ?? '').toString().toUpperCase() == 'EXITOSA')
+          .where(
+            (item) =>
+                (item['estatus'] ?? '').toString().toUpperCase() == 'EXITOSA',
+          )
           .toList();
       if (mounted) setState(() => _items = successfulOnly);
     } on ApiException catch (e) {
@@ -1972,7 +2251,8 @@ class _HistoryViewState extends State<_HistoryView> {
       }
       if (mounted) setState(() => _error = e.message);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString().replaceAll('Exception: ', ''));
+      if (mounted)
+        setState(() => _error = e.toString().replaceAll('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -1988,7 +2268,8 @@ class _HistoryViewState extends State<_HistoryView> {
       for (final p in widget.products) {
         final code = (p['codigoProducto'] ?? p['idProducto'] ?? '').toString();
         if (code == productId) {
-          return (p['nombre'] ?? p['producto'] ?? 'Producto #$productId').toString();
+          return (p['nombre'] ?? p['producto'] ?? 'Producto #$productId')
+              .toString();
         }
       }
       return 'Producto #$productId';
@@ -2012,7 +2293,10 @@ class _HistoryViewState extends State<_HistoryView> {
           children: const [
             Icon(Icons.receipt_long_rounded, color: kBrandNavy),
             SizedBox(width: 10),
-            Text('Detalle de Compra', style: TextStyle(color: kBrandNavy, fontWeight: FontWeight.bold)),
+            Text(
+              'Detalle de Compra',
+              style: TextStyle(color: kBrandNavy, fontWeight: FontWeight.bold),
+            ),
           ],
         ),
         content: SizedBox(
@@ -2025,7 +2309,8 @@ class _HistoryViewState extends State<_HistoryView> {
               _detailRow('Importe', '\$$monto MXN'),
               _detailRow('Estatus', 'EXITOSA'),
               _detailRow('Referencia / UPC', folio.toString()),
-              if (referencia.isNotEmpty) _detailRow('Referencia servicio', referencia),
+              if (referencia.isNotEmpty)
+                _detailRow('Referencia servicio', referencia),
               _detailRow('Teléfono destino', telefono.toString()),
               _detailRow('Cuenta cargada', cuenta.toString()),
               _detailRow('Fecha y hora', fecha.toString()),
@@ -2050,12 +2335,19 @@ class _HistoryViewState extends State<_HistoryView> {
       children: [
         SizedBox(
           width: 140,
-          child: Text(label, style: const TextStyle(color: Color(0xFF68788A), fontSize: 13)),
+          child: Text(
+            label,
+            style: const TextStyle(color: Color(0xFF68788A), fontSize: 13),
+          ),
         ),
         Expanded(
           child: Text(
             value,
-            style: const TextStyle(color: kTextDark, fontWeight: FontWeight.bold, fontSize: 13),
+            style: const TextStyle(
+              color: kTextDark,
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+            ),
           ),
         ),
       ],
@@ -2079,7 +2371,11 @@ class _HistoryViewState extends State<_HistoryView> {
           children: [
             Row(
               children: [
-                const Icon(Icons.history_edu_rounded, color: kBrandNavy, size: 28),
+                const Icon(
+                  Icons.history_edu_rounded,
+                  color: kBrandNavy,
+                  size: 28,
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -2091,7 +2387,10 @@ class _HistoryViewState extends State<_HistoryView> {
                       ),
                       const Text(
                         'Mostrando exclusivamente las transacciones confirmadas por GestoPago. Toca una compra para ver su detalle.',
-                        style: TextStyle(color: Color(0xFF68788A), fontSize: 13),
+                        style: TextStyle(
+                          color: Color(0xFF68788A),
+                          fontSize: 13,
+                        ),
                       ),
                     ],
                   ),
@@ -2156,11 +2455,19 @@ class _HistoryViewState extends State<_HistoryView> {
                 ),
                 child: Column(
                   children: const [
-                    Icon(Icons.receipt_outlined, size: 60, color: Color(0xFF68788A)),
+                    Icon(
+                      Icons.receipt_outlined,
+                      size: 60,
+                      color: Color(0xFF68788A),
+                    ),
                     SizedBox(height: 12),
                     Text(
                       'Aún no registras transacciones de compra exitosas.',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: kTextDark),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: kTextDark,
+                      ),
                     ),
                     SizedBox(height: 4),
                     Text(
@@ -2177,7 +2484,8 @@ class _HistoryViewState extends State<_HistoryView> {
                 itemCount: _items.length,
                 itemBuilder: (context, index) {
                   final item = _items[index];
-                  final folio = item['upc'] ?? item['folio'] ?? item['id'] ?? 'S/F';
+                  final folio =
+                      item['upc'] ?? item['folio'] ?? item['id'] ?? 'S/F';
                   final producto = _resolveProductName(item);
                   final fecha = item['fechaCreacion'] ?? item['fecha'] ?? '';
                   final monto = item['montoPago'] ?? item['monto'];
@@ -2204,7 +2512,11 @@ class _HistoryViewState extends State<_HistoryView> {
                                 color: const Color(0xFFEDFBF5),
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              child: const Icon(Icons.check_circle_rounded, color: Color(0xFF0F766E), size: 26),
+                              child: const Icon(
+                                Icons.check_circle_rounded,
+                                color: Color(0xFF0F766E),
+                                size: 26,
+                              ),
                             ),
                             const SizedBox(width: 14),
                             Expanded(
@@ -2213,17 +2525,27 @@ class _HistoryViewState extends State<_HistoryView> {
                                 children: [
                                   Text(
                                     producto,
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: kBrandNavy),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15,
+                                      color: kBrandNavy,
+                                    ),
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
                                     'Ref: $folio | Cuenta: $cuenta',
-                                    style: const TextStyle(fontSize: 12, color: Color(0xFF68788A)),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Color(0xFF68788A),
+                                    ),
                                   ),
                                   if (fecha.toString().isNotEmpty)
                                     Text(
                                       'Fecha: $fecha',
-                                      style: const TextStyle(fontSize: 11, color: Color(0xFF9AA8B7)),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Color(0xFF9AA8B7),
+                                      ),
                                     ),
                                 ],
                               ),
@@ -2233,18 +2555,29 @@ class _HistoryViewState extends State<_HistoryView> {
                               children: [
                                 Text(
                                   '\$${monto ?? '0.00'} MXN',
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: kTextDark),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                    color: kTextDark,
+                                  ),
                                 ),
                                 const SizedBox(height: 4),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: const Color(0xFFE0F2FE),
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                   child: const Text(
                                     'EXITOSA',
-                                    style: TextStyle(color: Color(0xFF0369A1), fontSize: 11, fontWeight: FontWeight.bold),
+                                    style: TextStyle(
+                                      color: Color(0xFF0369A1),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -2345,12 +2678,18 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
       _error = null;
     });
     try {
-      final client = await widget.api.getCustomer(widget.token, widget.userEmail);
+      final client = await widget.api.getCustomer(
+        widget.token,
+        widget.userEmail,
+      );
       Map<String, dynamic>? account;
       final numeroCuenta = client['numeroCuenta']?.toString();
       if (numeroCuenta != null && numeroCuenta.isNotEmpty) {
         try {
-          account = await widget.api.getAccountByNumber(widget.token, numeroCuenta);
+          account = await widget.api.getAccountByNumber(
+            widget.token,
+            numeroCuenta,
+          );
         } catch (_) {}
       }
       if (account == null) {
@@ -2371,14 +2710,18 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
         _accountData = account;
         _phone.text = client['telefonoMovil'] ?? '';
         _altPhone.text = client['telefonoAlternativo'] ?? '';
-        final dom = client['domicilio'] is Map ? client['domicilio'] as Map : {};
+        final dom = client['domicilio'] is Map
+            ? client['domicilio'] as Map
+            : {};
         _calle.text = dom['calle'] ?? '';
         _numExt.text = dom['numeroExterior'] ?? '';
         _numInt.text = dom['numeroInterior'] ?? '';
         _colonia.text = dom['colonia'] ?? '';
         _municipio.text = dom['municipio'] ?? '';
         final rawCountry = (dom['pais'] ?? 'México').toString().trim();
-        _selectedCountry = kPaisesCatalogo.contains(rawCountry) ? rawCountry : 'México';
+        _selectedCountry = kPaisesCatalogo.contains(rawCountry)
+            ? rawCountry
+            : 'México';
         final rawState = (dom['estado'] ?? '').toString().trim();
         _selectedState = rawState.isEmpty ? null : rawState;
         _cp.text = dom['codigoPostal'] ?? '';
@@ -2426,11 +2769,15 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
         'estadoCivil': _clientData!['estadoCivil'],
         'correo': _clientData!['correo'],
         'telefonoMovil': _phone.text.trim(),
-        'telefonoAlternativo': _altPhone.text.trim().isEmpty ? null : _altPhone.text.trim(),
+        'telefonoAlternativo': _altPhone.text.trim().isEmpty
+            ? null
+            : _altPhone.text.trim(),
         'domicilio': {
           'calle': _calle.text.trim(),
           'numeroExterior': _numExt.text.trim(),
-          'numeroInterior': _numInt.text.trim().isEmpty ? null : _numInt.text.trim(),
+          'numeroInterior': _numInt.text.trim().isEmpty
+              ? null
+              : _numInt.text.trim(),
           'colonia': _colonia.text.trim(),
           'municipio': _municipio.text.trim(),
           'estado': _selectedState ?? '',
@@ -2483,7 +2830,10 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
             child: const Text('Conservar cuenta'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: kErrorFg, foregroundColor: Colors.white),
+            style: FilledButton.styleFrom(
+              backgroundColor: kErrorFg,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Sí, cancelar mi cuenta'),
           ),
@@ -2518,8 +2868,13 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
       return const Center(child: CircularProgressIndicator(color: kBrandNavy));
     }
 
-    final nombreCompleto = '${_clientData?['nombre'] ?? ''} ${_clientData?['apellidoPaterno'] ?? ''} ${_clientData?['apellidoMaterno'] ?? ''}'.trim();
-    final numeroCuenta = _accountData?['numeroCuenta'] ?? _clientData?['numeroCuenta'] ?? '7420XXXXXXXXXX';
+    final nombreCompleto =
+        '${_clientData?['nombre'] ?? ''} ${_clientData?['apellidoPaterno'] ?? ''} ${_clientData?['apellidoMaterno'] ?? ''}'
+            .trim();
+    final numeroCuenta =
+        _accountData?['numeroCuenta'] ??
+        _clientData?['numeroCuenta'] ??
+        '7420XXXXXXXXXX';
     final saldo = _accountData?['saldo'] ?? '0.00';
 
     return SingleChildScrollView(
@@ -2558,7 +2913,11 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                             color: Colors.white.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(14),
                           ),
-                          child: const Icon(Icons.account_balance_wallet_rounded, color: kGoldButton, size: 26),
+                          child: const Icon(
+                            Icons.account_balance_wallet_rounded,
+                            color: kGoldButton,
+                            size: 26,
+                          ),
                         ),
                         const SizedBox(width: 14),
                         Expanded(
@@ -2566,25 +2925,41 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                nombreCompleto.isEmpty ? 'Cliente Bancario' : nombreCompleto,
-                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19, color: Colors.white),
+                                nombreCompleto.isEmpty
+                                    ? 'Cliente Bancario'
+                                    : nombreCompleto,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 19,
+                                  color: Colors.white,
+                                ),
                               ),
                               Text(
                                 widget.userEmail,
-                                style: const TextStyle(color: Color(0xFFD2E3EF), fontSize: 13),
+                                style: const TextStyle(
+                                  color: Color(0xFFD2E3EF),
+                                  fontSize: 13,
+                                ),
                               ),
                             ],
                           ),
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
                           decoration: BoxDecoration(
                             color: kGoldButton,
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: const Text(
                             'ACTIVA',
-                            style: TextStyle(color: kTextDark, fontSize: 11, fontWeight: FontWeight.w800),
+                            style: TextStyle(
+                              color: kTextDark,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
                       ],
@@ -2592,16 +2967,29 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                     const SizedBox(height: 22),
                     const Text(
                       'SALDO DISPONIBLE',
-                      style: TextStyle(color: Color(0xFFB3D0E4), fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1),
+                      style: TextStyle(
+                        color: Color(0xFFB3D0E4),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       '\$$saldo MXN',
-                      style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 30,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.5,
+                      ),
                     ),
                     const SizedBox(height: 16),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(12),
@@ -2609,11 +2997,19 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.credit_card_rounded, color: kGoldButton, size: 16),
+                          const Icon(
+                            Icons.credit_card_rounded,
+                            color: kGoldButton,
+                            size: 16,
+                          ),
                           const SizedBox(width: 8),
                           Text(
                             'Cuenta vinculada: $numeroCuenta',
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
                           ),
                         ],
                       ),
@@ -2626,7 +3022,9 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
               Card(
                 elevation: 1,
                 color: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
                 child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: Column(
@@ -2634,16 +3032,31 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                     children: [
                       Row(
                         children: const [
-                          Icon(Icons.shield_outlined, color: kBrandNavy, size: 22),
+                          Icon(
+                            Icons.shield_outlined,
+                            color: kBrandNavy,
+                            size: 22,
+                          ),
                           SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               'Identificadores Oficiales Protegidos',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: kBrandNavy),
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: kBrandNavy,
+                              ),
                             ),
                           ),
                           Chip(
-                            label: Text('Solo lectura', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF68788A))),
+                            label: Text(
+                              'Solo lectura',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF68788A),
+                              ),
+                            ),
                             backgroundColor: Color(0xFFF1F5F9),
                           ),
                         ],
@@ -2651,16 +3064,25 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                       const SizedBox(height: 12),
                       const Text(
                         'Por normatividad financiera, la CURP, el RFC y el Número de Cuenta bancaria no pueden ser alterados tras su registro.',
-                        style: TextStyle(color: Color(0xFF68788A), fontSize: 12),
+                        style: TextStyle(
+                          color: Color(0xFF68788A),
+                          fontSize: 12,
+                        ),
                       ),
                       const Divider(height: 24),
                       Row(
                         children: [
                           Expanded(
-                            child: _readOnlyItem('CURP', _clientData?['curp'] ?? 'Sin registrar'),
+                            child: _readOnlyItem(
+                              'CURP',
+                              _clientData?['curp'] ?? 'Sin registrar',
+                            ),
                           ),
                           Expanded(
-                            child: _readOnlyItem('RFC', _clientData?['rfc'] ?? 'Sin registrar'),
+                            child: _readOnlyItem(
+                              'RFC',
+                              _clientData?['rfc'] ?? 'Sin registrar',
+                            ),
                           ),
                         ],
                       ),
@@ -2668,10 +3090,16 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                       Row(
                         children: [
                           Expanded(
-                            child: _readOnlyItem('Fecha de Nacimiento', _clientData?['fechaNacimiento'] ?? 'N/D'),
+                            child: _readOnlyItem(
+                              'Fecha de Nacimiento',
+                              _clientData?['fechaNacimiento'] ?? 'N/D',
+                            ),
                           ),
                           Expanded(
-                            child: _readOnlyItem('Sexo', _clientData?['sexo'] ?? 'N/D'),
+                            child: _readOnlyItem(
+                              'Sexo',
+                              _clientData?['sexo'] ?? 'N/D',
+                            ),
                           ),
                         ],
                       ),
@@ -2684,7 +3112,9 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
               Card(
                 elevation: 1,
                 color: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
                 child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: Form(
@@ -2694,11 +3124,19 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                       children: [
                         Row(
                           children: const [
-                            Icon(Icons.edit_note_rounded, color: kAccentBlue, size: 24),
+                            Icon(
+                              Icons.edit_note_rounded,
+                              color: kAccentBlue,
+                              size: 24,
+                            ),
                             SizedBox(width: 8),
                             Text(
                               'Editar Información de Contacto y Domicilio',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: kBrandNavy),
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: kBrandNavy,
+                              ),
                             ),
                           ],
                         ),
@@ -2716,7 +3154,10 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                             hintText: 'Ej. 5512345678 (solo 10 dígitos)',
                             counterText: '',
                           ),
-                          validator: (v) => v != null && RegExp(r'^\d{10}$').hasMatch(v) ? null : 'Exactamente 10 dígitos numéricos.',
+                          validator: (v) =>
+                              v != null && RegExp(r'^\d{10}$').hasMatch(v)
+                              ? null
+                              : 'Exactamente 10 dígitos numéricos.',
                         ),
                         const SizedBox(height: 14),
                         TextFormField(
@@ -2735,7 +3176,9 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                           validator: (v) {
                             final trimmed = v?.trim() ?? '';
                             if (trimmed.isEmpty) return null;
-                            return RegExp(r'^\d{7,15}$').hasMatch(trimmed) ? null : 'Entre 7 y 15 dígitos numéricos.';
+                            return RegExp(r'^\d{7,15}$').hasMatch(trimmed)
+                                ? null
+                                : 'Entre 7 y 15 dígitos numéricos.';
                           },
                         ),
                         const SizedBox(height: 14),
@@ -2746,7 +3189,9 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                               controller: _calle,
                               maxLength: 100,
                               inputFormatters: [
-                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,#-]')),
+                                FilteringTextInputFormatter.allow(
+                                  RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,#-]'),
+                                ),
                                 LengthLimitingTextInputFormatter(100),
                               ],
                               decoration: const InputDecoration(
@@ -2754,13 +3199,18 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                                 hintText: 'Ej. Av. Juárez (2-100)',
                                 counterText: '',
                               ),
-                              validator: (v) => v != null && v.trim().length >= 2 ? null : 'Entre 2 y 100 caracteres.',
+                              validator: (v) =>
+                                  v != null && v.trim().length >= 2
+                                  ? null
+                                  : 'Entre 2 y 100 caracteres.',
                             );
                             final numExtField = TextFormField(
                               controller: _numExt,
                               maxLength: 20,
                               inputFormatters: [
-                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s/-]')),
+                                FilteringTextInputFormatter.allow(
+                                  RegExp(r'[a-zA-Z0-9\s/-]'),
+                                ),
                                 LengthLimitingTextInputFormatter(20),
                               ],
                               decoration: const InputDecoration(
@@ -2768,13 +3218,17 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                                 hintText: 'Ej. 124-A',
                                 counterText: '',
                               ),
-                              validator: (v) => v != null && v.trim().isNotEmpty ? null : 'Requerido.',
+                              validator: (v) => v != null && v.trim().isNotEmpty
+                                  ? null
+                                  : 'Requerido.',
                             );
                             final numIntField = TextFormField(
                               controller: _numInt,
                               maxLength: 20,
                               inputFormatters: [
-                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s/-]')),
+                                FilteringTextInputFormatter.allow(
+                                  RegExp(r'[a-zA-Z0-9\s/-]'),
+                                ),
                                 LengthLimitingTextInputFormatter(20),
                               ],
                               decoration: const InputDecoration(
@@ -2787,7 +3241,9 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                               controller: _colonia,
                               maxLength: 100,
                               inputFormatters: [
-                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,-]')),
+                                FilteringTextInputFormatter.allow(
+                                  RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,-]'),
+                                ),
                                 LengthLimitingTextInputFormatter(100),
                               ],
                               decoration: const InputDecoration(
@@ -2795,13 +3251,18 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                                 hintText: 'Ej. Centro (2-100)',
                                 counterText: '',
                               ),
-                              validator: (v) => v != null && v.trim().length >= 2 ? null : 'Entre 2 y 100 caracteres.',
+                              validator: (v) =>
+                                  v != null && v.trim().length >= 2
+                                  ? null
+                                  : 'Entre 2 y 100 caracteres.',
                             );
                             final municipioField = TextFormField(
                               controller: _municipio,
                               maxLength: 100,
                               inputFormatters: [
-                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s.-]')),
+                                FilteringTextInputFormatter.allow(
+                                  RegExp(r'[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s.-]'),
+                                ),
                                 LengthLimitingTextInputFormatter(100),
                               ],
                               decoration: const InputDecoration(
@@ -2809,39 +3270,63 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                                 hintText: 'Ej. Guanajuato (solo letras)',
                                 counterText: '',
                               ),
-                              validator: (v) => v != null &&
+                              validator: (v) =>
+                                  v != null &&
                                       v.trim().length >= 2 &&
-                                      RegExp(r'^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s.-]+$').hasMatch(v.trim())
+                                      RegExp(r'^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s.-]+$')
+                                          .hasMatch(v.trim())
                                   ? null
                                   : 'Solo letras y espacios.',
                             );
-                            final countryField = DropdownButtonFormField<String>(
-                              isExpanded: true,
-                              initialValue: _selectedCountry,
-                              decoration: const InputDecoration(labelText: 'País *'),
-                              items: kPaisesCatalogo
-                                  .map((p) => DropdownMenuItem(value: p, child: Text(p)))
-                                  .toList(),
-                              onChanged: _saving
-                                  ? null
-                                  : (value) {
-                                      if (value == null) return;
-                                      setState(() {
-                                        _selectedCountry = value;
-                                        _selectedState = null;
-                                      });
-                                    },
-                              validator: (v) => v == null ? 'Requerido.' : null,
-                            );
+                            final countryField =
+                                DropdownButtonFormField<String>(
+                                  isExpanded: true,
+                                  initialValue: _selectedCountry,
+                                  decoration: const InputDecoration(
+                                    labelText: 'País *',
+                                  ),
+                                  items: kPaisesCatalogo
+                                      .map(
+                                        (p) => DropdownMenuItem(
+                                          value: p,
+                                          child: Text(p),
+                                        ),
+                                      )
+                                      .toList(),
+                                  onChanged: _saving
+                                      ? null
+                                      : (value) {
+                                          if (value == null) return;
+                                          setState(() {
+                                            _selectedCountry = value;
+                                            _selectedState = null;
+                                          });
+                                        },
+                                  validator: (v) =>
+                                      v == null ? 'Requerido.' : null,
+                                );
                             final stateField = DropdownButtonFormField<String>(
                               isExpanded: true,
                               key: ValueKey('profile-state-$_selectedCountry'),
                               initialValue: _selectedState,
-                              decoration: const InputDecoration(labelText: 'Estado *'),
-                              items: estadosParaPais(_selectedCountry, currentEstado: _selectedState)
-                                  .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                                  .toList(),
-                              onChanged: _saving ? null : (v) => setState(() => _selectedState = v),
+                              decoration: const InputDecoration(
+                                labelText: 'Estado *',
+                              ),
+                              items:
+                                  estadosParaPais(
+                                        _selectedCountry,
+                                        currentEstado: _selectedState,
+                                      )
+                                      .map(
+                                        (e) => DropdownMenuItem(
+                                          value: e,
+                                          child: Text(e),
+                                        ),
+                                      )
+                                      .toList(),
+                              onChanged: _saving
+                                  ? null
+                                  : (v) => setState(() => _selectedState = v),
                               validator: (v) => v == null ? 'Requerido.' : null,
                             );
                             final cpField = TextFormField(
@@ -2857,13 +3342,18 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                                 hintText: 'Ej. 36000 (5 dígitos)',
                                 counterText: '',
                               ),
-                              validator: (v) => v != null && RegExp(r'^\d{5}$').hasMatch(v) ? null : '5 dígitos numéricos.',
+                              validator: (v) =>
+                                  v != null && RegExp(r'^\d{5}$').hasMatch(v)
+                                  ? null
+                                  : '5 dígitos numéricos.',
                             );
                             final ocupacionField = TextFormField(
                               controller: _ocupacion,
                               maxLength: 100,
                               inputFormatters: [
-                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]')),
+                                FilteringTextInputFormatter.allow(
+                                  RegExp(r'[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]'),
+                                ),
                                 LengthLimitingTextInputFormatter(100),
                               ],
                               decoration: const InputDecoration(
@@ -2871,9 +3361,11 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                                 hintText: 'Ej. Ingeniero (solo letras)',
                                 counterText: '',
                               ),
-                              validator: (v) => v != null &&
+                              validator: (v) =>
+                                  v != null &&
                                       v.trim().length >= 2 &&
-                                      RegExp(r'^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$').hasMatch(v.trim())
+                                      RegExp(r'^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$')
+                                          .hasMatch(v.trim())
                                   ? null
                                   : 'Solo letras, sin números ni símbolos.',
                             );
@@ -2881,7 +3373,9 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                               controller: _empresa,
                               maxLength: 100,
                               inputFormatters: [
-                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,-]')),
+                                FilteringTextInputFormatter.allow(
+                                  RegExp(r'[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,-]'),
+                                ),
                                 LengthLimitingTextInputFormatter(100),
                               ],
                               decoration: const InputDecoration(
@@ -2889,7 +3383,10 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                                 hintText: 'Ej. Soluciones Digitales S.A.',
                                 counterText: '',
                               ),
-                              validator: (v) => v != null && v.trim().length >= 2 ? null : 'Entre 2 y 100 caracteres.',
+                              validator: (v) =>
+                                  v != null && v.trim().length >= 2
+                                  ? null
+                                  : 'Entre 2 y 100 caracteres.',
                             );
 
                             if (isCompact) {
@@ -2968,7 +3465,9 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                         const SizedBox(height: 14),
                         TextFormField(
                           controller: _ingreso,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
                           maxLength: 11,
                           inputFormatters: [
                             DecimalInputFormatter(),
@@ -3000,12 +3499,26 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                             backgroundColor: kGoldButton,
                             foregroundColor: kTextDark,
                             padding: const EdgeInsets.symmetric(vertical: 16),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
                           ),
                           onPressed: _saving ? null : _saveChanges,
                           child: _saving
-                              ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2, color: kTextDark))
-                              : const Text('Guardar Modificaciones', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                              ? const SizedBox.square(
+                                  dimension: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: kTextDark,
+                                  ),
+                                )
+                              : const Text(
+                                  'Guardar Modificaciones',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                  ),
+                                ),
                         ),
                       ],
                     ),
@@ -3026,7 +3539,11 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
                           Expanded(
                             child: Text(
                               'Derechos ARCO — Cancelación de Cuenta',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: kBrandNavy),
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: kBrandNavy,
+                              ),
                             ),
                           ),
                         ],
@@ -3061,9 +3578,19 @@ class _CustomerAccountViewState extends State<_CustomerAccountView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF68788A))),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 12, color: Color(0xFF68788A)),
+        ),
         const SizedBox(height: 2),
-        Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: kBrandNavy)),
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+            color: kBrandNavy,
+          ),
+        ),
       ],
     );
   }
@@ -3139,7 +3666,10 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
       _success = null;
     });
     try {
-      await widget.api.validatePasswordRecoveryCode(_email.text.trim(), _code.text.trim());
+      await widget.api.validatePasswordRecoveryCode(
+        _email.text.trim(),
+        _code.text.trim(),
+      );
       setState(() {
         _step = 2;
         _success = 'Código validado. Ahora ingresa tu nueva contraseña.';
@@ -3158,8 +3688,12 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
         !RegExp(r'(?=.*[A-Z])').hasMatch(pass) ||
         !RegExp(r'(?=.*[a-z])').hasMatch(pass) ||
         !RegExp(r'(?=.*\d)').hasMatch(pass) ||
-        !RegExp(r'(?=.*[@$!%*?&!#%&\x27()*+,\-./:;<=>?@\[\]^_`{|}~])').hasMatch(pass)) {
-      setState(() => _error = 'La contraseña debe cumplir todos los requisitos de seguridad.');
+        !RegExp(r'(?=.*[@$!%*?&!#%&\x27()*+,\-./:;<=>?@\[\]^_`{|}~])')
+            .hasMatch(pass)) {
+      setState(
+        () => _error =
+            'La contraseña debe cumplir todos los requisitos de seguridad.',
+      );
       return;
     }
     if (pass != _confirmPassword.text) {
@@ -3179,7 +3713,8 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
         pass,
       );
       setState(() {
-        _success = '¡Contraseña actualizada con éxito! Ya puedes iniciar sesión.';
+        _success =
+            '¡Contraseña actualizada con éxito! Ya puedes iniciar sesión.';
       });
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       if (mounted) Navigator.of(context).pop();
@@ -3198,7 +3733,14 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
         children: const [
           Icon(Icons.lock_reset_rounded, color: kBrandNavy),
           SizedBox(width: 10),
-          Text('Restablecer Contraseña', style: TextStyle(color: kBrandNavy, fontWeight: FontWeight.bold, fontSize: 18)),
+          Text(
+            'Restablecer Contraseña',
+            style: TextStyle(
+              color: kBrandNavy,
+              fontWeight: FontWeight.bold,
+              fontSize: 18,
+            ),
+          ),
         ],
       ),
       content: SizedBox(
@@ -3233,7 +3775,13 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                   style: FilledButton.styleFrom(backgroundColor: kBrandNavy),
                   onPressed: _loading ? null : _requestCode,
                   child: _loading
-                      ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
                       : const Text('Enviar Código de Seguridad'),
                 ),
               ] else if (_step == 1) ...[
@@ -3251,15 +3799,28 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                     LengthLimitingTextInputFormatter(6),
                   ],
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 18, letterSpacing: 6, fontWeight: FontWeight.bold),
-                  decoration: const InputDecoration(labelText: 'Código PIN (6 dígitos)', counterText: ''),
+                  style: const TextStyle(
+                    fontSize: 18,
+                    letterSpacing: 6,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Código PIN (6 dígitos)',
+                    counterText: '',
+                  ),
                 ),
                 const SizedBox(height: 18),
                 FilledButton(
                   style: FilledButton.styleFrom(backgroundColor: kBrandNavy),
                   onPressed: _loading ? null : _validateCode,
                   child: _loading
-                      ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
                       : const Text('Validar Código'),
                 ),
               ] else ...[
@@ -3274,7 +3835,10 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                   maxLength: 64,
                   inputFormatters: [LengthLimitingTextInputFormatter(64)],
                   onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(labelText: 'Nueva contraseña', counterText: ''),
+                  decoration: const InputDecoration(
+                    labelText: 'Nueva contraseña',
+                    counterText: '',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -3283,7 +3847,10 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                   maxLength: 64,
                   inputFormatters: [LengthLimitingTextInputFormatter(64)],
                   onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(labelText: 'Confirmar nueva contraseña', counterText: ''),
+                  decoration: const InputDecoration(
+                    labelText: 'Confirmar nueva contraseña',
+                    counterText: '',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 PasswordRequirementsList(
@@ -3292,11 +3859,23 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                 ),
                 const SizedBox(height: 18),
                 FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: kGoldButton, foregroundColor: kTextDark),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: kGoldButton,
+                    foregroundColor: kTextDark,
+                  ),
                   onPressed: _loading ? null : _confirmReset,
                   child: _loading
-                      ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kTextDark))
-                      : const Text('Actualizar Contraseña', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: kTextDark,
+                          ),
+                        )
+                      : const Text(
+                          'Actualizar Contraseña',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
                 ),
               ],
               if (_error != null) ...[
@@ -3383,7 +3962,10 @@ class _Recover2faDialogState extends State<_Recover2faDialog> {
       _error = null;
     });
     try {
-      final res = await widget.api.confirm2faRecovery(_email.text.trim(), _code.text.trim());
+      final res = await widget.api.confirm2faRecovery(
+        _email.text.trim(),
+        _code.text.trim(),
+      );
       if (mounted) Navigator.of(context).pop(res);
     } catch (e) {
       setState(() => _error = e.toString().replaceAll('Exception: ', ''));
@@ -3400,7 +3982,14 @@ class _Recover2faDialogState extends State<_Recover2faDialog> {
         children: const [
           Icon(Icons.phonelink_erase_rounded, color: kBrandNavy),
           SizedBox(width: 10),
-          Text('Recuperar 2FA', style: TextStyle(color: kBrandNavy, fontWeight: FontWeight.bold, fontSize: 18)),
+          Text(
+            'Recuperar 2FA',
+            style: TextStyle(
+              color: kBrandNavy,
+              fontWeight: FontWeight.bold,
+              fontSize: 18,
+            ),
+          ),
         ],
       ),
       content: SizedBox(
@@ -3419,20 +4008,30 @@ class _Recover2faDialogState extends State<_Recover2faDialog> {
                 TextField(
                   controller: _email,
                   keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(labelText: 'Correo electrónico'),
+                  decoration: const InputDecoration(
+                    labelText: 'Correo electrónico',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _password,
                   obscureText: true,
-                  decoration: const InputDecoration(labelText: 'Contraseña actual'),
+                  decoration: const InputDecoration(
+                    labelText: 'Contraseña actual',
+                  ),
                 ),
                 const SizedBox(height: 18),
                 FilledButton(
                   style: FilledButton.styleFrom(backgroundColor: kBrandNavy),
                   onPressed: _loading ? null : _requestCode,
                   child: _loading
-                      ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
                       : const Text('Enviar PIN de Recuperación'),
                 ),
               ] else ...[
@@ -3446,16 +4045,35 @@ class _Recover2faDialogState extends State<_Recover2faDialog> {
                   keyboardType: TextInputType.number,
                   maxLength: 6,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 18, letterSpacing: 6, fontWeight: FontWeight.bold),
-                  decoration: const InputDecoration(labelText: 'PIN de 6 dígitos', counterText: ''),
+                  style: const TextStyle(
+                    fontSize: 18,
+                    letterSpacing: 6,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'PIN de 6 dígitos',
+                    counterText: '',
+                  ),
                 ),
                 const SizedBox(height: 18),
                 FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: kGoldButton, foregroundColor: kTextDark),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: kGoldButton,
+                    foregroundColor: kTextDark,
+                  ),
                   onPressed: _loading ? null : _confirmReset,
                   child: _loading
-                      ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kTextDark))
-                      : const Text('Restablecer 2FA y Ver QR', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: kTextDark,
+                          ),
+                        )
+                      : const Text(
+                          'Restablecer 2FA y Ver QR',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
                 ),
               ],
               if (_error != null) ...[
@@ -3477,28 +4095,43 @@ class _Recover2faDialogState extends State<_Recover2faDialog> {
 }
 
 class ApiService {
-  ApiService(String baseUrl) : _baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), '');
+  ApiService(String baseUrl)
+    : _baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), '');
 
   final String _baseUrl;
 
-  Future<Map<String, dynamic>> registerCustomer(Map<String, dynamic> body) async {
+  Future<Map<String, dynamic>> registerCustomer(
+    Map<String, dynamic> body,
+  ) async {
     return _request('/clientes', body: body);
   }
 
   Future<Map<String, dynamic>> login(String correo, String password) async {
-    return _request('/auth/login', body: {'correo': correo, 'password': password});
+    return _request(
+      '/auth/login',
+      body: {'correo': correo, 'password': password},
+    );
   }
 
   Future<Map<String, dynamic>> syncProducts(String token) {
     return _request('/api/gestopago/sync', body: const {}, token: token);
   }
 
-  Future<Map<String, dynamic>> verifyTwoFactor(String challengeId, String code) async {
-    return _request('/auth/2fa/verificar', body: {'challengeId': challengeId, 'codigo': code});
+  Future<Map<String, dynamic>> verifyTwoFactor(
+    String challengeId,
+    String code,
+  ) async {
+    return _request(
+      '/auth/2fa/verificar',
+      body: {'challengeId': challengeId, 'codigo': code},
+    );
   }
 
   Future<Map<String, dynamic>> replaceSession(String challengeId) {
-    return _request('/auth/sesion/reemplazar', body: {'challengeId': challengeId});
+    return _request(
+      '/auth/sesion/reemplazar',
+      body: {'challengeId': challengeId},
+    );
   }
 
   Future<void> logout(String token) async {
@@ -3506,26 +4139,52 @@ class ApiService {
   }
 
   Future<void> requestPasswordRecovery(String email) async {
-    await _request('/auth/password/recuperar/solicitar', body: {'correo': email});
+    await _request(
+      '/auth/password/recuperar/solicitar',
+      body: {'correo': email},
+    );
   }
 
   Future<void> validatePasswordRecoveryCode(String email, String code) async {
-    await _request('/auth/password/recuperar/validar-codigo', body: {'correo': email, 'codigo': code});
+    await _request(
+      '/auth/password/recuperar/validar-codigo',
+      body: {'correo': email, 'codigo': code},
+    );
   }
 
-  Future<void> confirmPasswordRecovery(String email, String code, String newPassword) async {
-    await _request('/auth/password/recuperar/confirmar', body: {'correo': email, 'codigo': code, 'nuevaPassword': newPassword});
+  Future<void> confirmPasswordRecovery(
+    String email,
+    String code,
+    String newPassword,
+  ) async {
+    await _request(
+      '/auth/password/recuperar/confirmar',
+      body: {'correo': email, 'codigo': code, 'nuevaPassword': newPassword},
+    );
   }
 
   Future<void> request2faRecovery(String email, String password) async {
-    await _request('/auth/2fa/recuperar/solicitar', body: {'correo': email, 'password': password});
+    await _request(
+      '/auth/2fa/recuperar/solicitar',
+      body: {'correo': email, 'password': password},
+    );
   }
 
-  Future<Map<String, dynamic>> confirm2faRecovery(String email, String code) async {
-    return _request('/auth/2fa/recuperar/confirmar', body: {'correo': email, 'codigo': code});
+  Future<Map<String, dynamic>> confirm2faRecovery(
+    String email,
+    String code,
+  ) async {
+    return _request(
+      '/auth/2fa/recuperar/confirmar',
+      body: {'correo': email, 'codigo': code},
+    );
   }
 
-  Future<void> requestPurchasePin(String token, {required String concept, double? amount}) async {
+  Future<void> requestPurchasePin(
+    String token, {
+    required String concept,
+    double? amount,
+  }) async {
     await _request(
       '/api/gestopago/compra/solicitar-pin',
       body: {'concepto': concept, 'monto': ?amount},
@@ -3533,11 +4192,17 @@ class ApiService {
     );
   }
 
-  Future<Map<String, dynamic>> buyProduct(String token, Map<String, dynamic> body) {
+  Future<Map<String, dynamic>> buyProduct(
+    String token,
+    Map<String, dynamic> body,
+  ) {
     return _request('/api/gestopago/compra/ejecutar', body: body, token: token);
   }
 
-  Future<List<Map<String, dynamic>>> history(String token, [String? accountNumber]) async {
+  Future<List<Map<String, dynamic>>> history(
+    String token, [
+    String? accountNumber,
+  ]) async {
     final response = await http.post(
       Uri.parse('$_baseUrl/api/gestopago/compra/historial'),
       headers: {
@@ -3545,14 +4210,21 @@ class ApiService {
         'Accept': 'application/json',
         'Authorization': 'Bearer $token',
       },
-      body: jsonEncode(accountNumber != null && accountNumber.isNotEmpty ? {'numeroCuenta': accountNumber} : <String, dynamic>{}),
+      body: jsonEncode(
+        accountNumber != null && accountNumber.isNotEmpty
+            ? {'numeroCuenta': accountNumber}
+            : <String, dynamic>{},
+      ),
     );
     final decoded = _decodeResponse(response);
     final data = decoded['datos'];
     if (data is! List) {
       return [];
     }
-    return data.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+    return data
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
   }
 
   Future<List<Map<String, dynamic>>> products(String token) async {
@@ -3563,30 +4235,56 @@ class ApiService {
     final json = _decodeResponse(response);
     final data = json['data'];
     if (data is! List) {
-      throw const ApiException('La respuesta del catálogo no contiene una lista de productos.');
+      throw const ApiException(
+        'La respuesta del catálogo no contiene una lista de productos.',
+      );
     }
-    return data.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+    return data
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
   }
 
   Future<Map<String, dynamic>> getCustomer(String token, String email) async {
-    final res = await _request('/clientes/consultar', body: {'bandera': 4, 'correo': email}, token: token);
+    final res = await _request(
+      '/clientes/consultar',
+      body: {'bandera': 4, 'correo': email},
+      token: token,
+    );
     return res;
   }
 
-  Future<Map<String, dynamic>> getAccountByNumber(String token, String numeroCuenta) async {
-    return _request('/cuentas/consultar', body: {'bandera': 1, 'numeroCuenta': numeroCuenta}, token: token);
+  Future<Map<String, dynamic>> getAccountByNumber(
+    String token,
+    String numeroCuenta,
+  ) async {
+    return _request(
+      '/cuentas/consultar',
+      body: {'bandera': 1, 'numeroCuenta': numeroCuenta},
+      token: token,
+    );
   }
 
   Future<List<Map<String, dynamic>>> getActiveAccounts(String token) async {
-    final res = await _request('/cuentas/consultar', body: {'bandera': 3}, token: token);
+    final res = await _request(
+      '/cuentas/consultar',
+      body: {'bandera': 3},
+      token: token,
+    );
     final data = res['datos'];
     if (data is List) {
-      return data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      return data
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
     }
     return [];
   }
 
-  Future<Map<String, dynamic>> updateCustomer(String token, Map<String, dynamic> body) async {
+  Future<Map<String, dynamic>> updateCustomer(
+    String token,
+    Map<String, dynamic> body,
+  ) async {
     final response = await http.put(
       Uri.parse('$_baseUrl/clientes/actualizar'),
       headers: {
@@ -3599,7 +4297,10 @@ class ApiService {
     return _decodeResponse(response);
   }
 
-  Future<Map<String, dynamic>> cancelCustomerAccount(String token, int clientId) async {
+  Future<Map<String, dynamic>> cancelCustomerAccount(
+    String token,
+    int clientId,
+  ) async {
     final response = await http.put(
       Uri.parse('$_baseUrl/clientes/eliminar'),
       headers: {
@@ -3639,10 +4340,16 @@ class ApiService {
       decoded = jsonDecode(response.body);
     } on FormatException {
       if (response.statusCode == 401) {
-        throw const ApiException('Sesión no autorizada o token expirado (HTTP 401).', statusCode: 401);
+        throw const ApiException(
+          'Sesión no autorizada o token expirado (HTTP 401).',
+          statusCode: 401,
+        );
       }
       if (response.statusCode == 403) {
-        throw const ApiException('Acceso denegado por el servidor (HTTP 403).', statusCode: 403);
+        throw const ApiException(
+          'Acceso denegado por el servidor (HTTP 403).',
+          statusCode: 403,
+        );
       }
       throw ApiException(
         'El backend respondió con HTTP ${response.statusCode} y contenido no válido.',
@@ -3658,9 +4365,11 @@ class ApiService {
     }
     final result = Map<String, dynamic>.from(decoded);
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      final details = result['datos'];
       throw ApiException(
         (result['mensaje'] ?? 'Error HTTP ${response.statusCode}').toString(),
         statusCode: response.statusCode,
+        details: details is Map ? Map<String, dynamic>.from(details) : null,
       );
     }
     final payload = result['datos'];
@@ -3669,9 +4378,10 @@ class ApiService {
 }
 
 class ApiException implements Exception {
-  const ApiException(this.message, {this.statusCode});
+  const ApiException(this.message, {this.statusCode, this.details});
   final String message;
   final int? statusCode;
+  final Map<String, dynamic>? details;
   @override
   String toString() => message;
 }
@@ -3693,40 +4403,50 @@ class _KpiSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: iconColor, size: 24),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label, style: const TextStyle(color: kTextMuted, fontSize: 12)),
-                    const SizedBox(height: 2),
-                    Text(
-                      value,
-                      style: const TextStyle(color: kBrandNavy, fontWeight: FontWeight.w800, fontSize: 18),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: iconBg,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: iconColor, size: 24),
           ),
-        ),
-      );
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(color: kTextMuted, fontSize: 12),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    color: kBrandNavy,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 18,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _PurchaseOutcomeBanner extends StatelessWidget {
-  const _PurchaseOutcomeBanner({required this.outcomeType, required this.message});
+  const _PurchaseOutcomeBanner({
+    required this.outcomeType,
+    required this.message,
+  });
   final String outcomeType;
   final String message;
 
@@ -3769,13 +4489,14 @@ class _PurchaseOutcomeBanner extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: TextStyle(color: iconColor, fontSize: 13, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    color: iconColor,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  message,
-                  style: TextStyle(color: iconColor, fontSize: 12),
-                ),
+                Text(message, style: TextStyle(color: iconColor, fontSize: 12)),
               ],
             ),
           ),
@@ -3791,25 +4512,29 @@ class _ErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFF0EF),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFFFD1CC)),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.error_outline, color: Color(0xFFB42318), size: 20),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                message,
-                style: const TextStyle(color: Color(0xFF8F1D14), fontSize: 13, fontWeight: FontWeight.w500),
-              ),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFFF0EF),
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: const Color(0xFFFFD1CC)),
+    ),
+    child: Row(
+      children: [
+        const Icon(Icons.error_outline, color: Color(0xFFB42318), size: 20),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            message,
+            style: const TextStyle(
+              color: Color(0xFF8F1D14),
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
             ),
-          ],
+          ),
         ),
-      );
+      ],
+    ),
+  );
 }
 
 class _NoticeBanner extends StatelessWidget {
@@ -3818,23 +4543,27 @@ class _NoticeBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: const Color(0xFFEFF8FF),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFB2DDFF)),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.info_outline, color: Color(0xFF175CD3), size: 20),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                message,
-                style: const TextStyle(color: Color(0xFF1849A9), fontSize: 13, fontWeight: FontWeight.w500),
-              ),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: const Color(0xFFEFF8FF),
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: const Color(0xFFB2DDFF)),
+    ),
+    child: Row(
+      children: [
+        const Icon(Icons.info_outline, color: Color(0xFF175CD3), size: 20),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            message,
+            style: const TextStyle(
+              color: Color(0xFF1849A9),
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
             ),
-          ],
+          ),
         ),
-      );
+      ],
+    ),
+  );
 }

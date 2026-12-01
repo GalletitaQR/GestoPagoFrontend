@@ -258,7 +258,7 @@ const List<String> kNacionalidadesCatalogo = [
 ];
 
 String nacionalidadParaPais(String? pais) =>
-    kNacionalidadPorPais[pais] ?? 'Mexicana';
+    kNacionalidadPorPais[pais] ?? pais ?? 'Mexicana';
 
 const Map<String, List<String>> kEstadosPorPais = {
   'México': [

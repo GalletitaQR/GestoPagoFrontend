@@ -11,6 +11,10 @@ flutter run -d chrome --web-port=3000
 
 The app always starts on `/login`. Choose **Crear una cuenta nueva** to register; the registration form posts to the existing `POST /clientes` endpoint. After signup, sign in and enroll Google Authenticator with the current QR code. The app keeps the access token in memory only, and uses the existing API for product catalog, purchase PIN, purchase, and successful transaction history.
 
+Registration is split into five validated steps. Text fields validate individually when they lose focus, and **Continuar** validates only the current step. The country list is bundled locally and refreshed from CountriesNow, so it remains available offline; postal codes are looked up through Zippopotam.us. After a successful lookup, state, municipality and colonia are locked; CP 37810 is mapped to the municipality Dolores Hidalgo and lists the returned localities as colonias. Changing the country or postal code unlocks those fields for the next lookup. The generated CURP is a suggestion based on entered identity data; RENAPO assigns the official homoclave, so verify/correct the value before submitting. Mexican nationality is automatically locked when a Mexican state code is present in the CURP, and the address-country selector is fixed to Mexico in that case.
+
+Monthly income is selected from a fixed catalog of approximate amounts. A rejected payment response includes the provider's reason, the selected product's catalog note, and the UPC used for the operation.
+
 The catalog's sync action calls the authenticated `POST /api/gestopago/sync` endpoint, which imports and persists the provider's catalog in PostgreSQL. It asks for confirmation because the provider limits catalog queries; the refresh action only reloads products already stored in the database.
 
 In VS Code, use the **GestoPago PWA (Chrome, puerto 3000)** launch configuration to start the web app on the same port with F5.
