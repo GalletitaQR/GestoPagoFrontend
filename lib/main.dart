@@ -41,6 +41,10 @@ class GestoPagoPwa extends StatelessWidget {
               apiUrl: apiUrl,
               register: (payload) =>
                   ApiService(apiUrl).registerCustomer(payload),
+              checkCurpAvailability: (curp) =>
+                  ApiService(apiUrl).checkCustomerCurpAvailability(curp),
+              checkEmailAvailability: (email) =>
+                  ApiService(apiUrl).checkCustomerEmailAvailability(email),
             ),
           );
         }
@@ -188,6 +192,10 @@ class _AccessPageState extends State<AccessPage> with WidgetsBindingObserver {
         builder: (_) => RegistrationPage(
           apiUrl: apiUrl,
           register: (payload) => ApiService(apiUrl).registerCustomer(payload),
+          checkCurpAvailability: (curp) =>
+              ApiService(apiUrl).checkCustomerCurpAvailability(curp),
+          checkEmailAvailability: (email) =>
+              ApiService(apiUrl).checkCustomerEmailAvailability(email),
         ),
       ),
     );
@@ -4104,6 +4112,34 @@ class ApiService {
     Map<String, dynamic> body,
   ) async {
     return _request('/clientes', body: body);
+  }
+
+  Future<bool> checkCustomerEmailAvailability(String email) async {
+    final response = await _request(
+      '/clientes/validar-correo',
+      body: {'correo': email.trim().toLowerCase()},
+    );
+    final available = response['datos'];
+    if (available is! bool) {
+      throw const ApiException(
+        'El backend devolvió una respuesta inválida al verificar el correo.',
+      );
+    }
+    return available;
+  }
+
+  Future<bool> checkCustomerCurpAvailability(String curp) async {
+    final response = await _request(
+      '/clientes/validar-curp',
+      body: {'curp': curp.trim().toUpperCase()},
+    );
+    final available = response['datos'];
+    if (available is! bool) {
+      throw const ApiException(
+        'El backend devolvió una respuesta inválida al verificar la CURP.',
+      );
+    }
+    return available;
   }
 
   Future<Map<String, dynamic>> login(String correo, String password) async {

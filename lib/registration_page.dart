@@ -11,11 +11,15 @@ class RegistrationPage extends StatefulWidget {
   const RegistrationPage({
     required this.apiUrl,
     required this.register,
+    required this.checkCurpAvailability,
+    required this.checkEmailAvailability,
     super.key,
   });
 
   final String apiUrl;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>) register;
+  final Future<bool> Function(String) checkCurpAvailability;
+  final Future<bool> Function(String) checkEmailAvailability;
 
   @override
   State<RegistrationPage> createState() => _RegistrationPageState();
@@ -51,7 +55,10 @@ class _RegistrationPageState extends State<RegistrationPage> {
   DateTime? _birthDate;
   bool _acceptedPrivacy = false;
   bool _loading = false;
+  bool _checkingAvailability = false;
   String? _error;
+  String? _curpAvailabilityError;
+  String? _emailAvailabilityError;
   bool _showPassword = false;
   bool _showPasswordConfirmation = false;
   bool _countriesLoading = true;
@@ -175,6 +182,9 @@ class _RegistrationPageState extends State<RegistrationPage> {
         if (!RegExp(r'^[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d$').hasMatch(upper)) {
           return 'CURP inválida; solo alfanuméricos sin símbolos (ej. AAAA000000HAAAAAA0).';
         }
+        if (_curpAvailabilityError != null) {
+          return _curpAvailabilityError;
+        }
         break;
 
       case 'rfc':
@@ -194,6 +204,9 @@ class _RegistrationPageState extends State<RegistrationPage> {
         if (!RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$')
             .hasMatch(value)) {
           return 'Escribe un correo electrónico válido.';
+        }
+        if (_emailAvailabilityError != null) {
+          return _emailAvailabilityError;
         }
         break;
 
@@ -292,8 +305,8 @@ class _RegistrationPageState extends State<RegistrationPage> {
         break;
 
       case 'colonia':
-        if (value.length < 2 || value.length > 100) {
-          return 'La colonia debe tener entre 2 y 100 caracteres.';
+        if (value.length < 2 || value.length > 2000) {
+          return 'La colonia debe tener entre 2 y 2000 caracteres.';
         }
         if (!_localityPattern.hasMatch(value)) {
           return 'La colonia contiene caracteres no permitidos.';
@@ -328,12 +341,8 @@ class _RegistrationPageState extends State<RegistrationPage> {
     'numeroExterior' || 'numeroInterior' => 20,
     'ingresoMensual' => 11,
     'password' || 'passwordConfirmacion' => 64,
-    'calle' ||
-    'colonia' ||
-    'municipio' ||
-    'estado' ||
-    'ocupacion' ||
-    'empresa' => 100,
+    'colonia' => 2000,
+    'calle' || 'municipio' || 'estado' || 'ocupacion' || 'empresa' => 100,
     _ => 100,
   };
 
@@ -666,6 +675,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
       entidadNacimiento: _birthState,
     );
     _fields['curp']!.text = curp ?? '';
+    _syncRfcPrefixFromCurp(curp);
     if (_curpRequiresMexico && _countryCode != 'MX') {
       final mexico = _countryOptions.firstWhere(
         (country) => country.code == 'MX',
@@ -680,6 +690,15 @@ class _RegistrationPageState extends State<RegistrationPage> {
       _secondNationality = null;
     }
     setState(() {});
+  }
+
+  void _syncRfcPrefixFromCurp(String? curp) {
+    final normalizedCurp = curp?.trim().toUpperCase() ?? '';
+    if (normalizedCurp.length < 10) return;
+
+    final currentRfc = _fields['rfc']!.text;
+    final homoclave = currentRfc.length > 10 ? currentRfc.substring(10) : '';
+    _fields['rfc']!.text = '${normalizedCurp.substring(0, 10)}$homoclave';
   }
 
   Future<void> _selectBirthDate() async {
@@ -905,6 +924,8 @@ class _RegistrationPageState extends State<RegistrationPage> {
           }.contains(key)) {
             _refreshCurp();
           } else if (key == 'curp') {
+            _syncRfcPrefixFromCurp(value);
+            _curpAvailabilityError = null;
             if (_curpRequiresMexico && _countryCode != 'MX') {
               final mexico = _countryOptions.firstWhere(
                 (country) => country.code == 'MX',
@@ -917,6 +938,11 @@ class _RegistrationPageState extends State<RegistrationPage> {
               _secondNationality = null;
             }
             setState(() {});
+          } else if (key == 'correo') {
+            setState(() {
+              _emailAvailabilityError = null;
+              _error = null;
+            });
           } else if (isPasswordField) {
             setState(() {});
           }
@@ -1004,9 +1030,83 @@ class _RegistrationPageState extends State<RegistrationPage> {
     ),
   );
 
-  void _continue() {
+  Future<bool> _checkDatabaseAvailability({
+    required String fieldKey,
+    required Future<bool> Function(String) check,
+  }) async {
+    final value = fieldKey == 'correo'
+        ? _value(fieldKey).toLowerCase()
+        : _value(fieldKey).toUpperCase();
+    setState(() {
+      _checkingAvailability = true;
+      _error = null;
+    });
+    try {
+      final available = await check(value);
+      if (!mounted || _normalizedFieldValue(fieldKey) != value) return false;
+      if (!available) {
+        setState(() {
+          _setAvailabilityError(
+            fieldKey,
+            fieldKey == 'curp'
+                ? 'Esta CURP ya está registrada. Verifica los datos.'
+                : 'Este correo ya está registrado. Usa otro correo.',
+          );
+          _blurredFields.add(fieldKey);
+        });
+        return false;
+      }
+      return true;
+    } on Exception {
+      if (!mounted || _normalizedFieldValue(fieldKey) != value) return false;
+      setState(() {
+        _setAvailabilityError(
+          fieldKey,
+          fieldKey == 'curp'
+              ? 'No se pudo verificar la CURP en la base de datos. Revisa la conexión e inténtalo de nuevo.'
+              : 'No se pudo verificar el correo en la base de datos. Revisa la conexión e inténtalo de nuevo.',
+        );
+        _blurredFields.add(fieldKey);
+      });
+      return false;
+    } finally {
+      if (mounted) setState(() => _checkingAvailability = false);
+    }
+  }
+
+  String _normalizedFieldValue(String fieldKey) => fieldKey == 'correo'
+      ? _value(fieldKey).toLowerCase()
+      : _value(fieldKey).toUpperCase();
+
+  void _setAvailabilityError(String fieldKey, String? error) {
+    if (fieldKey == 'curp') {
+      _curpAvailabilityError = error;
+    } else {
+      _emailAvailabilityError = error;
+    }
+  }
+
+  Future<void> _continue() async {
     FocusScope.of(context).unfocus();
+    if (_currentStep == 0) _curpAvailabilityError = null;
+    if (_currentStep == 1) _emailAvailabilityError = null;
     if (!_formKey.currentState!.validate()) return;
+
+    if (_currentStep == 0 &&
+        !await _checkDatabaseAvailability(
+          fieldKey: 'curp',
+          check: widget.checkCurpAvailability,
+        )) {
+      return;
+    }
+    if (_currentStep == 1 &&
+        !await _checkDatabaseAvailability(
+          fieldKey: 'correo',
+          check: widget.checkEmailAvailability,
+        )) {
+      return;
+    }
+    if (!mounted) return;
     if (_currentStep < 4) {
       setState(() {
         _currentStep++;
@@ -1255,7 +1355,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
                             _field(
                               'rfc',
                               'RFC *',
-                              hint: 'Ej. PELJ950520XXX (12-13 alfanuméricos, sin símbolos)',
+                              hint: 'Los primeros 10 caracteres se copian de la CURP; completa la homoclave.',
                             ),
                             const SizedBox(height: 14),
                             DropdownButtonFormField<String>(
@@ -1719,7 +1819,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
                             if (_currentStep > 0)
                               Expanded(
                                 child: OutlinedButton(
-                                  onPressed: _loading
+                                  onPressed: _loading || _checkingAvailability
                                       ? null
                                       : () => setState(() {
                                           _currentStep--;
@@ -1745,14 +1845,29 @@ class _RegistrationPageState extends State<RegistrationPage> {
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                 ),
-                                onPressed: _loading ? null : _continue,
-                                child: _loading
-                                    ? const SizedBox.square(
-                                        dimension: 20,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: textDark,
-                                        ),
+                                onPressed: _loading || _checkingAvailability
+                                    ? null
+                                    : _continue,
+                                child: _loading || _checkingAvailability
+                                    ? Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const SizedBox.square(
+                                            dimension: 20,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: textDark,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Text(
+                                            _checkingAvailability
+                                                ? (_currentStep == 0
+                                                      ? 'Verificando CURP...'
+                                                      : 'Verificando correo...')
+                                                : 'Creando cuenta...',
+                                          ),
+                                        ],
                                       )
                                     : Text(
                                         _currentStep == 4
@@ -1793,7 +1908,10 @@ String resolverMunicipioCodigoPostal(
   String? municipioReportado,
   required String localidad,
 }) {
-  const municipiosPorCodigoPostal = {'37810': 'Dolores Hidalgo'};
+  const municipiosPorCodigoPostal = {
+    '37800': 'Dolores Hidalgo',
+    '37810': 'Dolores Hidalgo',
+  };
   return municipiosPorCodigoPostal[codigoPostal] ??
       (municipioReportado?.isNotEmpty == true
           ? municipioReportado!
